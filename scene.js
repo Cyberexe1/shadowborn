@@ -614,6 +614,73 @@ export class View {
     this.scene.add(this.torch)
     this.light = new T.PointLight(0xff7440, 58, 12)
     this.scene.add(this.light)
+    this.scout = new T.Group()
+    this.scene.add(this.scout)
+    const lens = new T.MeshBasicMaterial({
+      color: 0xffba72,
+      transparent: true,
+      opacity: 0.115,
+      depthWrite: false,
+    })
+    part(
+      this.scout,
+      lens,
+      0,
+      2.1,
+      0,
+      1,
+      1,
+      1,
+      new T.CylinderGeometry(0.08, 2.4, 4.1, 28, 1, true),
+    )
+    part(
+      this.scout,
+      '!#ffac6b',
+      0,
+      0.08,
+      0,
+      1,
+      1,
+      1,
+      new T.RingGeometry(2.32, 2.4, 48),
+    ).rotation.x = -pi / 2
+    part(this.scout, '#202931', 0, 4.35, 0, 1.38, 0.42, 0.74, ball)
+    part(this.scout, '!#ff9d47', 0, 4.16, 0, 0.44, 0.16, 0.44, cyl)
+    for (const s of [-1, 1])
+      for (const d of [-1, 1]) {
+        part(
+          this.scout,
+          '#333441',
+          s * 0.67,
+          4.36,
+          d * 0.42,
+          0.94,
+          0.12,
+          0.14,
+        ).rotation.y = -s * d * 0.46
+        part(
+          this.scout,
+          '!#ff6948',
+          s * 0.98,
+          4.36,
+          d * 0.62,
+          0.16,
+          0.12,
+          0.16,
+          cyl,
+        )
+        part(
+          this.scout,
+          '#1b2529',
+          s * 0.98,
+          4.49,
+          d * 0.62,
+          0.8,
+          0.05,
+          0.8,
+          cyl,
+        )
+      }
     this.beam = new T.Group()
     this.scene.add(this.beam)
     part(this.beam, '!#ff3529', 0, 0.47, 0, 9.6, 0.05, 0.05)
@@ -917,6 +984,15 @@ export class View {
     this.scene.fog.color.set(s ? '#463462' : m.lockdown ? '#592731' : '#193341')
     this.scene.background.set(m.lockdown ? '#48202b' : '#142633')
     this.moon.color.set(m.lockdown ? 0xff8866 : 0x9ed7ff)
+    const drone = m.drone(f)
+    this.scout.visible = !!drone
+    if (drone) {
+      this.scout.position.set(drone.x, 0, drone.z)
+      this.scout.rotation.y = t * 0.73
+      this.scene.background.set('#382f53')
+      this.scene.fog.color.set(s ? '#493061' : '#473d61')
+      this.moon.color.set(0xe4bdff)
+    }
     this.beam.visible = m.lockdown && !m.dark[f]
     this.beam.position.z = m.sweep
     this.human.root.visible = m.body.f === f

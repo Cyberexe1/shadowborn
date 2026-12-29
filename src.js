@@ -38,6 +38,8 @@ size()
 window.addEventListener('resize', size)
 const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
+<b>DEAD AIR</b>   Detach with Q and step into a guard’s violet shadow. Press R to copy the rescue codes and reveal the survivors. If needed, E at the street relay in person recovers the codes for 45 seconds. Avoid the orange drone circle. Cut power to ground the local drone for 25 seconds.
+
 <b>LANTERN ROW</b>   Search the near west house and middle east house, then climb a cyan ladder inside either southern house for the rooftop rescue. Use E at ladders in either direction. Your body is safe in the green square. Red hunters can sever your link. Other guards cannot see the shadow.
 
 <b>LOCKDOWN</b>   You have four minutes. Use V as a shadow at each violet terminal to disable that floor’s tracker. E in person costs 20 seconds instead. Red beams expose your body. Jump over them or cut power.
@@ -51,12 +53,7 @@ const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person a
 <b>POWERS</b>   Enter a violet cast shadow and press R to control its guard for up to ten seconds, once per mission. E orders nearby patrols to stand down for eight seconds once. R releases. X exchanges your body with your shadow and burns every charge. Escorting blocks exchange. B sends the abandoned body forward for two seconds. Esc pauses.
 
 <b>MAP</b>   Green ring = exit. Gold = civilian. Red = guard. Cyan = lift. Violet = memory. Orange = distraction or lights. Your triangle shows your camera direction.`
-function dialog(
-  title,
-  copy,
-  choices,
-  category = 'NIGHTFALL   /   FIELD MANUAL',
-) {
+function dialog(title, copy, choices, category = 'UMBRA   /   FIELD MANUAL') {
   paused = true
   keys.clear()
   joy = [0, 0]
@@ -102,7 +99,7 @@ function pause() {
       ['Restart', start],
       ['Title', title],
     ],
-    m.city ? 'LANTERN ROW' : 'BLACKSITE 09',
+    operation().name,
   )
 }
 function how() {
@@ -113,58 +110,226 @@ function how() {
 }
 $('guide').onclick = how
 $('pause').onclick = pause
-const initialBrief = document.querySelector('.brief p').textContent
+const operations = [
+  {
+    id: false,
+    name: 'Nightfall',
+    place: 'Blacksite 09',
+    level: 'Intro',
+    tint: '#a7f1d9',
+    key: 'shadowbornBest',
+    brief:
+      'Scout a three-storey research block unseen. Return to your body and lead three civilians past nine patrols.',
+  },
+  {
+    id: true,
+    name: 'Lockdown',
+    place: 'Blacksite 09',
+    level: 'Timed',
+    tint: '#ff987d',
+    key: 'shadowbornLockdownBest',
+    brief:
+      'Decode a violet terminal on every floor. Dodge moving security beams and bring everyone home in four minutes.',
+  },
+  {
+    id: 'city',
+    name: 'Lantern Row',
+    place: 'District 03',
+    level: 'Hunters',
+    tint: '#ffcd83',
+    key: 'shadowbornCityBest',
+    brief:
+      'Search the houses and cross the rooftop bridge. Stay clear of hunters who can sever your shadow link.',
+  },
+  {
+    id: 'air',
+    name: 'Dead Air',
+    place: 'Lantern Row',
+    level: 'Expert',
+    tint: '#d4acf9',
+    key: 'shadowbornAirBest',
+    brief:
+      'Possess a patrol to steal the rescue codes. Avoid the drone and evacuate all three survivors in three minutes.',
+  },
+]
 let selected = false
-const scoreKey = () =>
-  selected === 'city'
-    ? 'shadowbornCityBest'
-    : selected
-      ? 'shadowbornLockdownBest'
-      : 'shadowbornBest'
-function select(second) {
-  selected = second
-  m = new Mission(second)
-  $('first').setAttribute('aria-pressed', String(!second))
-  $('second').setAttribute('aria-pressed', String(second === true))
-  $('third').setAttribute('aria-pressed', String(m.city))
-  $('op').textContent = m.city
-    ? 'District 03'
-    : second
-      ? 'Lockdown'
-      : 'Blacksite 09'
-  document.querySelector('.mono').textContent = m.city
-    ? '03 — LANTERN ROW'
-    : second
-      ? '09 — LOCKDOWN'
-      : '09 — NIGHTFALL'
-  document.querySelector('.brief p').textContent = m.city
-    ? 'Search two homes and the rooftops. Enter a guard’s violet shadow and press R to take control. Red hunters can break your link.'
-    : second
-      ? 'Four minutes until lockdown. Decode each violet terminal as a shadow or spend 20 seconds on a manual override. Avoid the red sweeps.'
-      : initialBrief
-  $('record').textContent = ''
+const operation = () => operations.find((o) => o.id === selected)
+const scoreKey = () => operation().key
+function read(k) {
   try {
-    localStorage.shadowbornSelected = m.city ? '3' : second ? '2' : '1'
-    const best = Number(localStorage[scoreKey()]) || 0
-    $('record').textContent =
-      (localStorage[scoreKey() + 'Clear'] ? '✓ ALL RESCUED' : 'BEST RESCUE') +
-      '  /  ' +
-      (Number(localStorage[scoreKey() + 'Saved']) || 0) +
-      ' OF 3   •   BEST ' +
-      best
+    return Number(localStorage.getItem(k)) || 0
+  } catch {
+    return 0
+  }
+}
+function art(canvas, i, tint) {
+  const c = canvas.getContext('2d')
+  const sky = c.createLinearGradient(0, 0, 0, 160)
+  sky.addColorStop(0, '#101723')
+  sky.addColorStop(1, tint)
+  c.fillStyle = sky
+  c.fillRect(0, 0, 420, 160)
+  c.fillStyle = tint
+  c.beginPath()
+  c.arc(326, 63, 32, 0, 7)
+  c.fill()
+  for (let j = 0; j < 24; j++) {
+    const x = j * 19,
+      y = 65 + Math.sin(j * 19 + i * 2) * 31
+    c.fillStyle = '#111d28aa'
+    c.fillRect(x, y, 18, 160)
+    for (let k = y + 7; k < 150; k += 11) {
+      c.fillStyle = tint + '66'
+      c.fillRect(x + 4, k, 3, 4)
+    }
+  }
+  c.fillStyle = '#0c1520'
+  if (i < 2) {
+    c.fillRect(130, 73, 210, 90)
+    c.fillRect(170, 55, 78, 20)
+    for (let x = 145; x < 335; x += 17)
+      for (let y = 84; y < 145; y += 19) {
+        c.fillStyle = tint
+        c.fillRect(x, y, 9, 11)
+      }
+    if (i === 1) {
+      c.strokeStyle = tint
+      c.lineWidth = 3
+      for (let x = 0; x < 500; x += 55) {
+        c.beginPath()
+        c.moveTo(x, 170)
+        c.lineTo(x + 186, 10)
+        c.stroke()
+      }
+    }
+  } else {
+    for (let x = 0; x < 420; x += 66) {
+      const h = 100 + Math.sin(x) * 16
+      c.fillStyle = '#0d1821'
+      c.beginPath()
+      c.moveTo(x, h)
+      c.lineTo(x + 33, h - 21)
+      c.lineTo(x + 66, h)
+      c.lineTo(x + 66, 160)
+      c.lineTo(x, 160)
+      c.fill()
+      c.fillStyle = tint
+      c.fillRect(x + 12, h + 6, 10, 15)
+      c.fillRect(x + 42, h + 6, 10, 15)
+    }
+    if (i === 3) {
+      c.fillStyle = '#ffe8c58c'
+      c.beginPath()
+      c.moveTo(276, 45)
+      c.lineTo(205, 160)
+      c.lineTo(340, 160)
+      c.fill()
+      c.fillStyle = '#050d17'
+      c.fillRect(250, 30, 52, 19)
+      c.fillRect(215, 29, 122, 6)
+      for (let x of [203, 303]) c.fillRect(x, 22, 46, 5)
+    }
+  }
+}
+operations.forEach((o, i) => {
+  const b = document.createElement('button')
+  b.id = ['first', 'second', 'third', 'fourth'][i]
+  b.style.setProperty('--tone', o.tint)
+  b.innerHTML =
+    '<canvas width="420" height="160"></canvas><small>0' +
+    (i + 1) +
+    ' / ' +
+    o.level +
+    '</small><strong>' +
+    o.name +
+    '</strong><em></em>'
+  art(b.querySelector('canvas'), i, o.tint)
+  b.onclick = () => select(o.id)
+  $('missions').append(b)
+})
+function select(id) {
+  selected = id
+  m = new Mission(id)
+  const op = operation(),
+    idx = operations.indexOf(op) + 1
+  document.documentElement.style.setProperty('--tone', op.tint)
+  let total = 0
+  operations.forEach((o, i) => {
+    const b = $('missions').children[i],
+      saved = read(o.key + 'Saved')
+    total += saved
+    b.setAttribute('aria-pressed', String(id === o.id))
+    b.querySelector('em').textContent = saved === 3 ? '✓ CLEAR' : saved + ' / 3'
+  })
+  $('op').textContent = m.airRaid ? 'Dead Air' : op.place
+  $('progress').textContent = total + ' / 12 RESCUED'
+  $('progressBar').style.width = (total / 12) * 100 + '%'
+  $('name').textContent = op.name
+  $('location').textContent = 'OPERATION 0' + idx + '   /   ' + op.place
+  $('summary').textContent = op.brief
+  const best = read(op.key),
+    fast = read(op.key + 'Fast')
+  $('record').textContent =
+    (best ? 'Best ' + best : 'No score yet') +
+    '   ·   ' +
+    (fast ? 'Fastest ' + time(fast) : '3 civilians') +
+    '   ·   ' +
+    (m.lockdown || m.airRaid ? time(m.deadline) : 'Untimed')
+  try {
+    localStorage.shadowbornSelected = String(idx)
+  } catch {}
+  try {
+    history.replaceState(null, '', '?mission=' + idx)
   } catch {}
 }
-$('first').onclick = () => select(false)
-$('third').onclick = () => select('city')
-$('second').onclick = () => select(true)
-try {
-  selected =
-    new URLSearchParams(location.search).get('mission') === '3' ||
-    localStorage.shadowbornSelected === '3'
-      ? 'city'
-      : localStorage.shadowbornSelected === '2'
-} catch {}
-select(selected)
+$('records').onclick = () =>
+  dialog(
+    'Service record',
+    operations
+      .map((o, i) => {
+        const fast = read(o.key + 'Fast')
+        return (
+          '<b>0' +
+          (i + 1) +
+          '   ' +
+          o.name.toUpperCase() +
+          '</b>\n' +
+          read(o.key + 'Saved') +
+          '/3 rescued  ·  ' +
+          read(o.key) +
+          ' pts  ·  ' +
+          (fast ? time(fast) : 'No timed clear')
+        )
+      })
+      .join('\n\n') + '\n\nRecords stay in this browser.',
+    [['Back', () => {}]],
+    'CAMPAIGN   /   PERSONAL BESTS',
+  )
+$('share').onclick = async () => {
+  const link =
+    location.origin +
+    location.pathname +
+    '?mission=' +
+    (operations.indexOf(operation()) + 1)
+  try {
+    await navigator.clipboard.writeText(link)
+    $('share').textContent = 'Copied ✓'
+    setTimeout(() => ($('share').textContent = 'Copy link'), 1600)
+  } catch {
+    dialog(
+      'Mission link',
+      '<input id="link" readonly>',
+      [['Back', () => {}]],
+      'SHARE',
+    )
+    $('link').value = link
+    $('link').select()
+  }
+}
+const preferred =
+  Number(new URLSearchParams(location.search).get('mission')) ||
+  read('shadowbornSelected')
+select(operations[preferred - 1]?.id ?? false)
 function start() {
   m = new Mission(selected)
   yaw = 0
@@ -179,11 +344,13 @@ function start() {
   $('home').hidden = true
   document.body.className = ''
   m.say(
-    m.city
-      ? 'Search the left house • Cyan ladders lead to the roofs'
-      : selected
-        ? 'V at violet terminal • E in person costs 20s'
-        : 'Q to detach • Scout first or move in on foot.',
+    m.airRaid
+      ? 'Q then R in a guard shadow • Copy the codes'
+      : m.city
+        ? 'Search the left house • Cyan ladders lead to the roofs'
+        : selected
+          ? 'V at violet terminal • E in person costs 20s'
+          : 'Q to detach • Scout first or move in on foot.',
     4,
   )
   sound(420, 680)
@@ -256,16 +423,23 @@ function result() {
       m.safe,
       Number(localStorage[scoreKey() + 'Saved']) || 0,
     )
+    if (m.safe === 3)
+      localStorage[scoreKey() + 'Fast'] = Math.min(
+        read(scoreKey() + 'Fast') || Infinity,
+        Math.ceil(m.time),
+      )
     if (m.safe === 3) localStorage[scoreKey() + 'Clear'] = '1'
   } catch {}
   const end =
-    m.outcome === 'Lockdown'
-      ? 'The gates sealed. Decode terminals in shadow form to preserve time.'
-      : m.outcome === 'Signal lost'
-        ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
-        : m.safe === 3
-          ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
-          : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
+    m.outcome === 'Transmission lost'
+      ? 'The evacuation channel closed. Steal a patrol code early to keep the full three minutes.'
+      : m.outcome === 'Lockdown'
+        ? 'The gates sealed. Decode terminals in shadow form to preserve time.'
+        : m.outcome === 'Signal lost'
+          ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
+          : m.safe === 3
+            ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
+            : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
   dialog(
     m.outcome,
     end +
@@ -280,6 +454,17 @@ function result() {
       '    •    BEST ' +
       best,
     [
+      ...(selected === 'city' && m.safe === 3
+        ? [
+            [
+              'Next · Dead Air',
+              () => {
+                select('air')
+                start()
+              },
+            ],
+          ]
+        : []),
       ...(m.lockdown && m.safe === 3
         ? [
             [
@@ -305,11 +490,13 @@ function result() {
       ['Redeploy', start],
       ['Title', title],
     ],
-    m.city
-      ? '03   /   LANTERN ROW'
-      : selected
-        ? '02   /   LOCKDOWN'
-        : '01   /   NIGHTFALL',
+    m.airRaid
+      ? '04 / DEAD AIR'
+      : m.city
+        ? '03   /   LANTERN ROW'
+        : selected
+          ? '02   /   LOCKDOWN'
+          : '01   /   NIGHTFALL',
   )
 }
 function action(code) {
@@ -481,6 +668,11 @@ function radar(el, p, small) {
     c.fillStyle = b.type === 'wall' ? '#789199' : '#344f5e'
     c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d)
   }
+  const drone = m.drone(p.f)
+  if (drone) {
+    dot(drone, '#ff984777', 2.4)
+    dot(drone, '#ffbe61', 0.48)
+  }
   if (m.lockdown && !m.dark[p.f]) {
     c.fillStyle = '#ff5432'
     c.fillRect(-4.8, m.sweep - 0.14, 9.6, 0.28)
@@ -605,7 +797,9 @@ function hud() {
     ? m.scans + ' tags · ' + m.uses + ' uses'
     : m.charges + ' / 3 shadows'
   $('objective').textContent = !m.unlocked[f]
-    ? 'Decode violet terminal'
+    ? m.airRaid
+      ? 'Steal guard codes'
+      : 'Decode violet terminal'
     : m.team.length
       ? 'Escort to extraction'
       : m.civs.some((a) => a.f === f && a.state === 'waiting')
@@ -638,10 +832,15 @@ function hud() {
           : 'Hidden'
   $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
   $('meter').firstElementChild.style.width = m.heat + '%'
-  $('clock').textContent = m.lockdown
-    ? 'LOCK ' + time(Math.ceil(m.remaining))
-    : time(m.time)
-  $('clock').classList.toggle('urgent', m.lockdown && m.remaining < 60)
+  $('clock').textContent = m.airRaid
+    ? 'AIR ' + time(Math.ceil(m.remaining))
+    : m.lockdown
+      ? 'LOCK ' + time(Math.ceil(m.remaining))
+      : time(m.time)
+  $('clock').classList.toggle(
+    'urgent',
+    (m.airRaid || m.lockdown) && m.remaining < 60,
+  )
   const target = m.target()
   $('prompt').textContent = m.puppet
     ? m.radioUsed
@@ -667,7 +866,10 @@ function hud() {
               : 'V · Read shadow memory',
             civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
             lure: 'E · Distract patrols',
-            lights: 'E · Cut lights',
+            lights:
+              m.airRaid && !m.unlocked[3] && f === 3 && !d
+                ? 'E · Override codes −45s'
+                : 'E · Cut lights',
             exit: m.safe
               ? 'E · Extract early'
               : m.city

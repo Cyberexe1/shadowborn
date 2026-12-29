@@ -173,11 +173,12 @@ export const notes = [
 ]
 export class Mission {
   constructor(lockdown = false) {
-    this.city = lockdown === 'city'
+    this.airRaid = lockdown === 'air'
+    this.city = this.airRaid || lockdown === 'city'
     lockdown = this.lockdown = lockdown === true
     this.exit = point(0, 21, this.city ? 3 : 0)
     this.walkers = []
-    this.deadline = 240
+    this.deadline = this.airRaid ? 180 : 240
     this.unlocked = [!lockdown, !lockdown, !lockdown]
     this.air = 0
     this.body = spawn()
@@ -216,6 +217,17 @@ export class Mission {
         ...point(x, i === 0 ? 0 : 19, 3),
         yaw: 0,
       }))
+    }
+    if (this.airRaid) {
+      this.unlocked[3] = this.unlocked[4] = false
+      this.civs = [point(10, 11, 3), point(-10, 1, 3), point(-10, -7, 4)].map(
+        (p, i) => ({
+          ...p,
+          name: ['Nila', 'Omar', 'Sana'][i],
+          state: 'waiting',
+          known: false,
+        }),
+      )
     }
     const patrols = this.city
       ? cityRoutes
@@ -265,6 +277,25 @@ export class Mission {
   }
   get sweep() {
     return 5.7 + 2.7 * Math.sin(this.time * 0.95)
+  }
+  drone(f) {
+    if (!this.airRaid || this.dark[f]) return null
+    return f === 3
+      ? point(1.3 * Math.sin(this.time), 5 + 11 * Math.cos(this.time * 0.52), 3)
+      : point(11 * Math.sin(this.time * 0.58), 2, 4)
+  }
+  recoverCodes(manual) {
+    if (!this.airRaid || this.unlocked[3]) return
+    if (manual) this.deadline -= 45
+    this.unlocked[3] = this.unlocked[4] = true
+    this.civs.forEach((c) => (c.known = true))
+    this.say(
+      manual
+        ? 'Relay override −45s • Survivors marked'
+        : 'Codes copied • R releases • Survivors marked',
+      5,
+    )
+    if (!this.remaining) this.outcome = 'Transmission lost'
   }
   get remaining() {
     return Math.max(0, this.deadline - this.time)
@@ -368,6 +399,7 @@ export class Mission {
     g.tag = this.time + 60
     g.alert = 0
     this.say('Guard controlled • E orders a stand-down • R releases.')
+    this.recoverCodes(false)
   }
   exchange() {
     if (!this.detached || this.puppet || this.swapped)
@@ -460,6 +492,10 @@ export class Mission {
     }
     if (t.type === 'civilian') {
       t.ref.known = true
+      if (this.airRaid && !this.unlocked[p.f])
+        return this.say(
+          'Possess a guard or override the street relay in person.',
+        )
       if (!this.unlocked[p.f])
         return this.say(
           'Tracker active • Decode the violet terminal on this floor.',
@@ -484,6 +520,7 @@ export class Mission {
     if (t.type === 'lights') {
       this.dark[p.f] = 25
       this.say('Blackout • Reduced guard vision for 25 s')
+      if (!this.detached && p.f === 3) this.recoverCodes(true)
     }
     if (t.type === 'lure') {
       this.lures[p.f] = { ...t, until: this.time + 13 }
@@ -493,6 +530,10 @@ export class Mission {
   update(dt, dx, dz, fast, crouch) {
     if (this.outcome) return
     this.time += dt
+    if (this.airRaid && !this.remaining) {
+      this.outcome = 'Transmission lost'
+      return
+    }
     if (this.lockdown && this.remaining <= 0) {
       this.outcome = 'Lockdown'
       return
@@ -574,7 +615,9 @@ export class Mission {
       b.f === 3 &&
       Math.abs(b.x) <= 2.5 &&
       Math.abs(b.z - 21) <= 2.5
-    let exposure = hit ? 50 : 0
+    const drone = this.drone(b.f)
+    const illuminated = drone && !sheltered && dist(b, drone) < 2.4
+    let exposure = illuminated ? 39 : hit ? 50 : 0
     if (hit) this.alarm = 4
     for (const g of this.guards) {
       g.freeze -= dt

@@ -46,3 +46,9 @@ Choose any mission on the title screen. Completing Nightfall with three rescues 
 ### Shadow possession
 
 In all three missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
+
+## Dead Air and campaign hub
+
+[04 / Dead Air](https://shadowborn-seven.vercel.app/?mission=4) revisits Lantern Row with a three-minute evacuation window. Enter a patrol shadow and press R to copy the rescue codes. If you miss your chance, use the street relay in person for a 45-second penalty. The orange circle marks the surveillance drone. It detects an unattended body too. Cut power to disable surveillance on your current level for 25 seconds.
+
+The campaign hub lets you choose any of four missions. Copy link shares the selected operation. Service record tracks best scores, highest rescue counts and fastest full clears in this browser. The total sums the best rescue count for each mission. Times are recorded from this update onward.

@@ -7,45 +7,44 @@
       content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
     />
     <meta name="theme-color" content="#070d11" />
-    <title>SHADOWBORN — Blacksite 09</title>
+    <title>SHADOWBORN — Shadow Stealth Campaign</title>
     <link rel="icon" href="/mark.svg" />
   </head>
   <body>
     <div id="world"></div>
     <div id="lens"></div>
     <div id="home" class="screen">
-      <div id="top">
-        <span class="brand"
-          ><img src="/mark.svg" />UMBRA &nbsp;/&nbsp; FIELD OPERATIONS</span
-        ><span class="mono">09 &nbsp;—&nbsp; NIGHTFALL</span>
-      </div>
-      <div class="splash">
+      <header id="top">
+        <div class="brand">
+          <img src="/mark.svg" />UMBRA<span> / FIELD OPS</span>
+        </div>
+        <button id="records">Service record</button>
+      </header>
+      <main class="splash">
         <div class="kicker">
           <i></i> TACTICAL STEALTH &nbsp; / &nbsp; CAMPAIGN
         </div>
         <h1>SHADOW<span>BORN</span></h1>
-        <div class="tag">One body. Three shadows. No second chances.</div>
-        <div class="brief">
-          <div id="missions">
-            <button id="first">01 / Nightfall</button
-            ><button id="second">02 / Lockdown</button
-            ><button id="third">03 / Lantern Row</button>
-          </div>
-          <p>
-            Three civilians are trapped inside a flooded research block. Leave
-            your body behind, scout unseen and bring them home.
-          </p>
+        <section class="brief">
+          <div id="location"></div>
+          <strong id="name"></strong>
+          <p id="summary"></p>
           <div id="record"></div>
-        </div>
+        </section>
         <div class="row">
           <button class="primary" id="start">Deploy <span>→</span></button
-          ><button id="guide">Field guide</button>
+          ><button id="guide">Field guide</button
+          ><button id="share">Copy link</button>
         </div>
-      </div>
-      <footer>
-        <span>◈ &nbsp; SECTOR 09 &nbsp; / &nbsp; 02:14</span
-        ><span>HEADPHONES RECOMMENDED</span>
-      </footer>
+      </main>
+      <section id="deck">
+        <div class="deckline">
+          SELECT OPERATION
+          <div class="track"><div id="progressBar"></div></div>
+          <span id="progress"></span>
+        </div>
+        <nav id="missions" aria-label="Campaign operations"></nav>
+      </section>
     </div>
     <div id="hud" hidden>
       <div class="mission">
@@ -96,7 +95,7 @@
       <div id="copy"></div>
       <div id="choices" class="row"></div>
     </dialog>
-    <div id="loading">INITIALIZING BLACKSITE…</div>
+    <div id="loading">LOADING CAMPAIGN…</div>
     <script type="module" src="/src.js"></script>
   </body>
 </html>
