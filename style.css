@@ -902,3 +902,20 @@ h2 {
   box-shadow: 0 0 18px #ffa56044;
   border-color: #ffe5ae;
 }
+#signal {
+  font-size: 10px;
+  color: #b7dad7;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  margin: 6px 0;
+  line-height: 1.35;
+}
+#signal.warn {
+  color: #ffca7e;
+}
+@media (max-width: 850px) {
+  #signal {
+    font-size: 9px;
+    margin: 3px 0;
+  }
+}

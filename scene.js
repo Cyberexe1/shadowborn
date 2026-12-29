@@ -1054,6 +1054,17 @@ export class View {
       new T.RingGeometry(0.98, 1, 60),
     )
     this.ring.rotation.x = -pi / 2
+    this.wave = new T.Mesh(
+      new T.RingGeometry(0.978, 1, 80),
+      new T.MeshBasicMaterial({
+        color: 0xd7a1ff,
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+      }),
+    )
+    this.wave.rotation.x = -pi / 2
+    this.scene.add(this.wave)
     const geo = new T.BufferGeometry(),
       rain = []
     for (let i = 0; i < 1400; i++) {
@@ -1240,6 +1251,14 @@ export class View {
       o.root.visible = a.f === f && a.state !== 'safe'
       o.pose(a, t, a.state === 'following' && m.walking, a.state === 'waiting')
     })
+    const pulse = m.pulse,
+      age = pulse ? m.time - pulse.at : 2
+    this.wave.visible = age < 1 && pulse.f === f && pulse.cause === 'Echo'
+    if (this.wave.visible) {
+      this.wave.position.set(pulse.x, 0.14, pulse.z)
+      this.wave.scale.setScalar(pulse.radius * Math.sqrt(age))
+      this.wave.material.opacity = 1 - age
+    }
     this.ring.visible = m.ping > 0
     this.ring.position.set(p.x, 0.11, p.z)
     this.ring.scale.setScalar(12 * (1 - Math.min(1, m.ping)) + 0.4)

@@ -38,6 +38,10 @@ size()
 window.addEventListener('resize', size)
 const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
+<b>SOUND</b>   Sprinting draws guards within 4 m. Walk or crouch for silence. Press G while detached to cast an Echo within 10 m. It costs one shadow interaction. Move away as patrols investigate. Walls and floors block sound.
+
+<b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. A guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
+
 <b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. The guard dies and cannot be possessed. Civilians are never targets.
 
 <b>DEAD AIR</b>   Detach with Q and step into a guard’s violet shadow. Press R to copy the rescue codes and reveal the survivors. If needed, E at the street relay in person recovers the codes for 45 seconds. Avoid the orange drone circle. Cut power to ground the local drone for 25 seconds.
@@ -50,7 +54,7 @@ const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person a
 
 <b>TRAVEL</b>   Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
 
-<b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Only hunters can see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two relay or intercom uses per trip.
+<b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Only hunters can see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two uses shared by Echo, relays and intercoms per trip.
 
 <b>POWERS</b>   Enter a violet cast shadow and press R to control its guard for up to ten seconds, once per mission. E orders nearby patrols to stand down for eight seconds once. R releases. X exchanges your body with your shadow and burns every charge. Escorting blocks exchange. B sends the abandoned body forward for two seconds. Esc pauses.
 
@@ -453,6 +457,10 @@ function result() {
       (3 - m.charges) +
       ' / 3\n<b>TAKEDOWNS</b>   ' +
       m.guards.filter((g) => g.dead).length +
+      '\n<b>BODIES FOUND</b>   ' +
+      m.discoveries +
+      '    •    RADIO CALLS ' +
+      m.calls +
       '\n<b>SCORE</b>   ' +
       score +
       '    •    BEST ' +
@@ -516,6 +524,9 @@ function action(code) {
     case 'KeyQ':
       m.toggle()
       sound(170, 600)
+      break
+    case 'KeyG':
+      if (m.echo()) sound(870, 200)
       break
     case 'KeyF':
       m.scan()
@@ -605,6 +616,7 @@ const controls = [
   ['KeyE', 'Use / ↑'],
   ['KeyC', 'Lift ↓'],
   ['KeyF', 'Scan'],
+  ['KeyG', 'Echo'],
   ['KeyV', 'Trace'],
   ['Crouch', 'Sneak'],
   ['KeyR', 'Possess'],
@@ -678,6 +690,18 @@ function radar(el, p, small) {
     c.fillStyle = b.type === 'wall' ? '#789199' : '#344f5e'
     c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d)
   }
+  const pulse = m.pulse
+  if (pulse && pulse.f === p.f && m.time - pulse.at < 1) {
+    const age = m.time - pulse.at
+    c.save()
+    c.strokeStyle = pulse.cause === 'Echo' ? '#d9a2ff' : '#ffcd83'
+    c.globalAlpha = 1 - age
+    c.lineWidth = 0.22
+    c.beginPath()
+    c.arc(pulse.x, pulse.z, pulse.radius * Math.sqrt(age), 0, Math.PI * 2)
+    c.stroke()
+    c.restore()
+  }
   const drone = m.drone(p.f)
   if (drone) {
     dot(drone, '#ff984777', 2.4)
@@ -705,7 +729,23 @@ function radar(el, p, small) {
   for (const a of m.guards) {
     if (a.dead || a.f !== p.f || (!small && a.tag < m.time && dist(p, a) > 8))
       continue
-    c.fillStyle = '#ff534033'
+    if (a.freeze > 0 || m.puppet === a) {
+      dot(a, '#97dcff', 0.52)
+      continue
+    }
+    if (a.clue) {
+      c.save()
+      c.strokeStyle = '#ffca7e'
+      c.lineWidth = 0.16
+      c.setLineDash([0.4, 0.35])
+      c.beginPath()
+      c.moveTo(a.x, a.z)
+      c.lineTo(a.clue.x, a.clue.z)
+      c.stroke()
+      c.restore()
+      dot(a.clue, '#ffca7e', 0.32)
+    }
+    c.fillStyle = a.clue ? '#ffbd503d' : '#ff534033'
     c.beginPath()
     c.moveTo(a.x, a.z)
     c.arc(
@@ -716,7 +756,7 @@ function radar(el, p, small) {
       Math.PI / 2 - a.yaw + 0.85,
     )
     c.fill()
-    dot(a, a.sees ? '#fff' : '#ff5c59', 0.55)
+    dot(a, a.sees ? '#fff' : a.clue ? '#ffca7e' : '#ff5c59', 0.55)
   }
   for (const a of m.civs)
     if (
@@ -759,19 +799,23 @@ function hud() {
     if (
       !a.dead &&
       a.f === f &&
-      (a.tag > m.time || a.sees || (d && clear(p, a) && dist(p, a) < 10))
+      (a.tag > m.time ||
+        a.sees ||
+        ((d || a.clue) && clear(p, a) && dist(p, a) < 10))
     )
       label(
         c,
         a,
-        a.hunter && a !== m.puppet
-          ? 'HUNTER'
-          : a === m.puppet
-            ? 'CONTROL'
-            : a.sees
-              ? '! DETECTED'
-              : '◇  ' + Math.round(dist(a, p)) + ' m',
-        '#ff7970',
+        a.clue
+          ? '? ' + a.clue.cause.toUpperCase()
+          : a.hunter && a !== m.puppet
+            ? 'HUNTER'
+            : a === m.puppet
+              ? 'CONTROL'
+              : a.sees
+                ? '! DETECTED'
+                : '◇  ' + Math.round(dist(a, p)) + ' m',
+        a.clue ? '#ffca7e' : '#ff7970',
         2.3,
       )
   for (const a of m.civs)
@@ -806,7 +850,10 @@ function hud() {
     .map((i) => '<i class="' + (i < m.charges ? 'lit' : '') + '"></i>')
     .join('')
   $('power').textContent = d
-    ? m.scans + ' tags · ' + m.uses + ' uses'
+    ? m.scans +
+      (m.scans === 1 ? ' tag · ' : ' tags · ') +
+      m.uses +
+      (m.uses === 1 ? ' use' : ' uses')
     : m.charges + ' / 3 shadows'
   $('objective').textContent = !m.unlocked[f]
     ? m.airRaid
@@ -834,6 +881,20 @@ function hud() {
         ? 'DANGER • Q RECALL'
         : Math.round(dist(m.body, p)) + ' m away')
   }
+  const reporting = m.report?.until > m.time
+  const clue = m.guards.find((g) => g.clue && g.f === f && dist(p, g) < 8)
+  $('signal').textContent = reporting
+    ? m.report.text
+    : clue
+      ? 'Investigating · ' + clue.clue.cause
+      : m.puppet
+        ? 'Guard control'
+        : d
+          ? 'G · Echo 10 m'
+          : m.running
+            ? 'Loud · 4 m'
+            : 'Quiet'
+  $('signal').classList.toggle('warn', !!(reporting || clue || m.running))
   $('heat').textContent =
     m.heat > 0
       ? 'Exposure ' + Math.ceil(m.heat) + '%'
@@ -855,6 +916,9 @@ function hud() {
   )
   const target = m.target()
   const ready = m.knifeTarget()
+  $('touchKeyG').hidden = !d || !!m.puppet
+  $('touchKeyC').hidden =
+    d && (!target || target.type !== 'lift' || m.city || f === 0)
   $('touchKeyK').hidden = d
   $('touchKeyR').hidden = !d
   $('touchKeyK').classList.toggle('ready', !!ready)

@@ -420,3 +420,77 @@ test('each operation supports a stealth takedown and a fresh restart', () => {
     assert.ok(!new Mission(id).guards[0].dead)
   }
 })
+test('echo spends shared interactions, draws guards to a fixed point and expires', () => {
+  const m = new Mission('city')
+  assert.equal(m.echo(), false)
+  m.toggle()
+  assert.equal(m.echo(), true)
+  const g = m.guards[0]
+  assert.equal(g.clue.cause, 'Echo')
+  assert.equal(m.uses, 1)
+  m.player.x = 2
+  assert.equal(g.clue.x, 0)
+  assert.equal(m.echo(), true)
+  assert.equal(m.echo(), false)
+  assert.equal(m.uses, 0)
+  wait(m, 2)
+  assert.ok(g.z > 14)
+  wait(m, 6)
+  assert.equal(g.clue, null)
+  assert.equal(m.heat, 0)
+})
+test('sound is blocked by walls, floors, distance and stand-down orders', () => {
+  const m = new Mission()
+  const origin = point(4, 1)
+  for (const [i, x, z, f] of [
+    [0, 6, 1, 0],
+    [1, 3, 1, 1],
+    [2, 3, 1, 0],
+    [3, -10, 1, 0],
+  ]) {
+    Object.assign(m.guards[i], point(x, z, f))
+  }
+  m.guards[2].freeze = 8
+  assert.equal(m.noise(origin, 10, 'Echo'), 0)
+  m.guards[2].freeze = 0
+  assert.equal(m.noise(origin, 10, 'Echo'), 1)
+})
+test('sprinting leaves an audible position, walking and crouching do not', () => {
+  const m = new Mission('city')
+  Object.assign(m.body, point(-3, 17, 3))
+  m.update(0.02, 1, 0, false, false)
+  m.update(0.02, 1, 0, true, true)
+  assert.equal(m.pulse, null)
+  m.update(0.02, 1, 0, true, false)
+  assert.equal(m.guards[0].clue.cause, 'Footsteps')
+  assert.equal(m.heat, 0)
+})
+test('a discovered patrol is reported once, nearby guards investigate', () => {
+  const m = new Mission()
+  const [fallen, observer, other] = m.guards
+  Object.assign(fallen, point(0, 13), { dead: true, deadAt: -2 })
+  Object.assign(observer, point(0, 15), { yaw: Math.PI })
+  Object.assign(other, point(3, 14), { yaw: Math.PI })
+  m.update(0.01, 0, 0, false, false)
+  assert.equal(m.discoveries, 1)
+  assert.equal(m.calls, 1)
+  assert.equal(other.clue.cause, 'Body found')
+  wait(m, 2)
+  assert.equal(m.discoveries, 1)
+  assert.equal(m.heat, 0)
+})
+test('brief glimpses stay local and sustained detection triggers a single radio call', () => {
+  const m = new Mission()
+  const [g, h] = m.guards
+  Object.assign(g, point(0, 16), { yaw: 0 })
+  Object.assign(h, point(9, 16), { yaw: Math.PI })
+  h.path = [point(9, 16), point(9, 12)]
+  wait(m, 0.5)
+  assert.equal(m.calls, 0)
+  wait(m, 0.5)
+  assert.equal(m.calls, 1)
+  assert.equal(h.clue.cause, 'Radio alert')
+  const last = h.clue.z
+  m.body.z = 21
+  assert.equal(h.clue.z, last)
+})

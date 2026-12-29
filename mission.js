@@ -266,6 +266,10 @@ export class Mission {
     this.outcome = ''
     this.known = new Set()
     this.trail = []
+    this.calls = 0
+    this.discoveries = 0
+    this.nextStep = 0
+    this.pulse = null
     this.alarm = 0
     this.command = null
     this.crouch = false
@@ -402,6 +406,79 @@ export class Mission {
     }
     return nearest
   }
+  // Investigations are tied to a location, never to a moving player.
+  investigate(g, position, cause, seconds) {
+    if (
+      g.dead ||
+      g.freeze > 0 ||
+      g === this.puppet ||
+      g.alert > 0 ||
+      g.f !== position.f
+    )
+      return false
+    if (g.clue?.until > this.time && cause === 'Footsteps') return false
+    g.clue = {
+      ...point(position.x, position.z, position.f),
+      cause,
+      until: this.time + seconds,
+      start: this.time + (cause === 'Footsteps' ? 0.7 : 0.15),
+    }
+    return true
+  }
+  noise(p, radius, cause) {
+    this.pulse = { ...point(p.x, p.z, p.f), radius, cause, at: this.time }
+    let count = 0
+    for (const g of this.guards) {
+      if (
+        dist(g, p) <= radius &&
+        clear(g, p) &&
+        this.investigate(g, p, cause, cause === 'Echo' ? 7 : 3.5)
+      )
+        count++
+    }
+    return count
+  }
+  echo() {
+    if (!this.detached || this.puppet) {
+      this.say('Detach with Q to cast an echo.')
+      return false
+    }
+    if (!this.uses) {
+      this.say('Both shadow interactions spent.')
+      return false
+    }
+    if (solid(this.player)) {
+      this.say('Move out of cover to cast an echo.')
+      return false
+    }
+    this.uses--
+    const heard = this.noise(this.player, 10, 'Echo')
+    this.say(
+      'Echo • ' +
+        heard +
+        (heard === 1 ? ' patrol investigating' : ' patrols investigating'),
+      2,
+    )
+    return true
+  }
+  radio(g, p, cause) {
+    let count = 0
+    for (const other of this.guards) {
+      if (
+        other !== g &&
+        dist(other, g) < 11 &&
+        this.investigate(other, p, cause, 6)
+      )
+        count++
+    }
+    if (count) {
+      this.calls++
+      this.report = {
+        text: cause + ' • ' + count + ' responding',
+        until: this.time + 3,
+      }
+    }
+  }
   takedown() {
     const g = this.knifeTarget()
     if (!g) {
@@ -415,6 +492,7 @@ export class Mission {
     }
     this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
     this.body.attack = 0.78
+    g.clue = null
     g.dead = true
     g.deadAt = this.time
     g.sees = false
@@ -431,6 +509,7 @@ export class Mission {
       return this.say(this.possessed ? 'Possession spent' : 'Detach first.')
     const g = this.guards.find((g) => touches(g, this.player))
     if (!g) return this.say('Step into the violet shadow at a guard’s feet.')
+    g.clue = null
     this.puppet = g
     this.timer = Math.min(10, this.left)
     this.possessed = true
@@ -502,11 +581,18 @@ export class Mission {
           dist(g, this.puppet) < 12
         ) {
           g.alert = 0
+          g.clue = null
           g.freeze = 8
           count++
         }
       }
-      this.say('Radio stand-down • ' + count + ' nearby guards paused for 8s')
+      this.say(
+        'Radio stand-down • ' +
+          count +
+          (count === 1
+            ? ' nearby guard paused for 8s'
+            : ' nearby guards paused for 8s'),
+      )
       return
     }
     const t = this.target()
@@ -606,6 +692,8 @@ export class Mission {
             : 3.95
     const len = Math.hypot(dx, dz)
     this.walking = len > 0.1 && !b.attack
+    const oldX = b.x,
+      oldZ = b.z
     if (this.walking) {
       a.yaw = Math.atan2(dx, dz)
       move(
@@ -614,6 +702,16 @@ export class Mission {
         (dz / len) * dt * speed,
         this.detached && !this.puppet,
       )
+    }
+    this.running =
+      !this.detached &&
+      fast &&
+      !crouch &&
+      !this.air &&
+      (oldX !== b.x || oldZ !== b.z)
+    if (this.running && this.time >= this.nextStep) {
+      this.noise(b, 4, 'Footsteps')
+      this.nextStep = this.time + 0.52
     }
     if (this.detached && this.command) {
       const q = this.command
@@ -679,12 +777,41 @@ export class Mission {
         d < range &&
         (d < (this.crouch ? 0.38 : 0.83) || Math.cos(angle - g.yaw) > 0.65) &&
         clear(g, b)
+      if (g.clue?.until <= this.time) g.clue = null
+      if (!g.sees && !g.alert) {
+        const fallen = this.guards.find(
+          (o) =>
+            o.dead &&
+            !o.reported &&
+            this.time - o.deadAt > 0.9 &&
+            dist(o, g) < range &&
+            Math.cos(Math.atan2(o.x - g.x, o.z - g.z) - g.yaw) > 0.65 &&
+            clear(g, o),
+        )
+        if (fallen) {
+          fallen.reported = true
+          this.discoveries++
+          this.investigate(g, fallen, 'Body found', 8)
+          this.radio(g, fallen, 'Body found')
+          this.say('Body found • Patrols searching', 2)
+        }
+      }
       if (g.sees) {
+        g.clue = null
+        g.sighting = (g.sighting || 0) + dt
+        if (g.sighting >= 0.8 && !g.called) {
+          g.called = true
+          this.radio(g, b, 'Radio alert')
+        }
         g.alert = 3
         g.last = { ...b }
         exposure += d < 2 ? 48 : 27
         this.alarm = 4
-      } else g.alert = Math.max(0, g.alert - dt)
+      } else {
+        g.sighting = 0
+        g.alert = Math.max(0, g.alert - dt)
+        if (!g.alert) g.called = false
+      }
       const l = this.lures[g.f]
       const hunt =
         g.hunter &&
@@ -704,13 +831,16 @@ export class Mission {
           ? g.last
           : l && l.until > this.time
             ? l
-            : g.path[g.to]
+            : g.clue && g.clue.start <= this.time
+              ? g.clue
+              : g.path[g.to]
       if (dist(g, goal) < 0.35) {
         if (goal === g.path[g.to]) g.to = 1 - g.to
         else g.yaw += dt
       } else {
         g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z)
-        const v = dt * (hunt ? 2.9 : g.alert ? 2.45 : 1.08)
+        const v =
+          dt * (hunt ? 2.9 : g.alert ? 2.45 : goal === g.clue ? 1.8 : 1.08)
         move(g, Math.sin(g.yaw) * v, Math.cos(g.yaw) * v)
       }
     }
