@@ -6,7 +6,7 @@ import {
   Mission,
   dist,
   sites,
-  exit,
+  touches,
   floors,
   rooms,
   clear,
@@ -36,7 +36,9 @@ function size() {
 }
 size()
 window.addEventListener('resize', size)
-const guide = `<b>GOAL</b>   Find one civilian on each of three floors. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
+const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
+
+<b>LANTERN ROW</b>   Search the near west house and middle east house, then climb a cyan ladder inside either southern house for the rooftop rescue. Use E at ladders in either direction. Your body is safe in the green square. Red hunters can sever your link. Other guards cannot see the shadow.
 
 <b>LOCKDOWN</b>   You have four minutes. Use V as a shadow at each violet terminal to disable that floor’s tracker. E in person costs 20 seconds instead. Red beams expose your body. Jump over them or cut power.
 
@@ -44,9 +46,9 @@ const guide = `<b>GOAL</b>   Find one civilian on each of three floors. Approach
 
 <b>TRAVEL</b>   Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
 
-<b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Guards cannot see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two relay or intercom uses per trip.
+<b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Only hunters can see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two relay or intercom uses per trip.
 
-<b>POWERS</b>   R borrows a nearby patrol for 10 seconds, once per mission. X exchanges your body with your shadow and burns every charge. Escorting blocks exchange. B sends the abandoned body forward for two seconds. Esc pauses.
+<b>POWERS</b>   Enter a violet cast shadow and press R to control its guard for up to ten seconds, once per mission. E orders nearby patrols to stand down for eight seconds once. R releases. X exchanges your body with your shadow and burns every charge. Escorting blocks exchange. B sends the abandoned body forward for two seconds. Esc pauses.
 
 <b>MAP</b>   Green ring = exit. Gold = civilian. Red = guard. Cyan = lift. Violet = memory. Orange = distraction or lights. Your triangle shows your camera direction.`
 function dialog(
@@ -100,7 +102,7 @@ function pause() {
       ['Restart', start],
       ['Title', title],
     ],
-    'BLACKSITE 09',
+    m.city ? 'LANTERN ROW' : 'BLACKSITE 09',
   )
 }
 function how() {
@@ -113,22 +115,36 @@ $('guide').onclick = how
 $('pause').onclick = pause
 const initialBrief = document.querySelector('.brief p').textContent
 let selected = false
-const scoreKey = () => (selected ? 'shadowbornLockdownBest' : 'shadowbornBest')
+const scoreKey = () =>
+  selected === 'city'
+    ? 'shadowbornCityBest'
+    : selected
+      ? 'shadowbornLockdownBest'
+      : 'shadowbornBest'
 function select(second) {
   selected = second
   m = new Mission(second)
   $('first').setAttribute('aria-pressed', String(!second))
-  $('second').setAttribute('aria-pressed', String(second))
-  $('op').textContent = second ? 'Lockdown' : 'Blacksite 09'
-  document.querySelector('.mono').textContent = second
-    ? '09 — LOCKDOWN'
-    : '09 — NIGHTFALL'
-  document.querySelector('.brief p').textContent = second
-    ? 'Four minutes until lockdown. Decode each violet terminal as a shadow or spend 20 seconds on a manual override. Avoid the red sweeps.'
-    : initialBrief
+  $('second').setAttribute('aria-pressed', String(second === true))
+  $('third').setAttribute('aria-pressed', String(m.city))
+  $('op').textContent = m.city
+    ? 'District 03'
+    : second
+      ? 'Lockdown'
+      : 'Blacksite 09'
+  document.querySelector('.mono').textContent = m.city
+    ? '03 — LANTERN ROW'
+    : second
+      ? '09 — LOCKDOWN'
+      : '09 — NIGHTFALL'
+  document.querySelector('.brief p').textContent = m.city
+    ? 'Search two homes and the rooftops. Enter a guard’s violet shadow and press R to take control. Red hunters can break your link.'
+    : second
+      ? 'Four minutes until lockdown. Decode each violet terminal as a shadow or spend 20 seconds on a manual override. Avoid the red sweeps.'
+      : initialBrief
   $('record').textContent = ''
   try {
-    localStorage.shadowbornSelected = second ? '2' : '1'
+    localStorage.shadowbornSelected = m.city ? '3' : second ? '2' : '1'
     const best = Number(localStorage[scoreKey()]) || 0
     $('record').textContent =
       (localStorage[scoreKey() + 'Clear'] ? '✓ ALL RESCUED' : 'BEST RESCUE') +
@@ -139,9 +155,14 @@ function select(second) {
   } catch {}
 }
 $('first').onclick = () => select(false)
+$('third').onclick = () => select('city')
 $('second').onclick = () => select(true)
 try {
-  selected = localStorage.shadowbornSelected === '2'
+  selected =
+    new URLSearchParams(location.search).get('mission') === '3' ||
+    localStorage.shadowbornSelected === '3'
+      ? 'city'
+      : localStorage.shadowbornSelected === '2'
 } catch {}
 select(selected)
 function start() {
@@ -158,9 +179,11 @@ function start() {
   $('home').hidden = true
   document.body.className = ''
   m.say(
-    selected
-      ? 'V at violet terminal • E in person costs 20s'
-      : 'Q to detach • Scout first or move in on foot.',
+    m.city
+      ? 'Search the left house • Cyan ladders lead to the roofs'
+      : selected
+        ? 'V at violet terminal • E in person costs 20s'
+        : 'Q to detach • Scout first or move in on foot.',
     4,
   )
   sound(420, 680)
@@ -257,6 +280,17 @@ function result() {
       '    •    BEST ' +
       best,
     [
+      ...(m.lockdown && m.safe === 3
+        ? [
+            [
+              'Next · Lantern Row',
+              () => {
+                select('city')
+                start()
+              },
+            ],
+          ]
+        : []),
       ...(!selected && m.safe === 3
         ? [
             [
@@ -271,7 +305,11 @@ function result() {
       ['Redeploy', start],
       ['Title', title],
     ],
-    selected ? '02   /   LOCKDOWN' : '01   /   NIGHTFALL',
+    m.city
+      ? '03   /   LANTERN ROW'
+      : selected
+        ? '02   /   LOCKDOWN'
+        : '01   /   NIGHTFALL',
   )
 }
 function action(code) {
@@ -350,7 +388,12 @@ function action(code) {
 }
 window.addEventListener('keydown', (e) => {
   if (home || paused) return
-  if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))
+  if (
+    e.code === 'Escape' ||
+    e.code === 'Space' ||
+    e.code === 'Tab' ||
+    e.code.startsWith('Arrow')
+  )
     e.preventDefault()
   if (!e.repeat) action(e.code)
   keys.add(e.code)
@@ -442,9 +485,9 @@ function radar(el, p, small) {
     c.fillStyle = '#ff5432'
     c.fillRect(-4.8, m.sweep - 0.14, 9.6, 0.28)
   }
-  if (p.f === 0) {
-    dot(exit, '#164732', 2.6)
-    dot(exit, '#91ffc0', 1)
+  if (p.f === m.exit.f) {
+    dot(m.exit, '#164732', 2.6)
+    dot(m.exit, '#91ffc0', 1)
   }
   for (const a of sites.filter((a) => a.f === p.f))
     dot(
@@ -465,7 +508,7 @@ function radar(el, p, small) {
     c.arc(
       a.x,
       a.z,
-      m.dark[p.f] ? (m.lockdown ? 2.4 : 4) : 8.5,
+      m.dark[p.f] ? (m.lockdown || m.city ? 2.4 : 4) : 8.5,
       Math.PI / 2 - a.yaw - 0.85,
       Math.PI / 2 - a.yaw + 0.85,
     )
@@ -517,11 +560,13 @@ function hud() {
       label(
         c,
         a,
-        a === m.puppet
-          ? 'CONTROL'
-          : a.sees
-            ? '! DETECTED'
-            : '◇  ' + Math.round(dist(a, p)) + ' m',
+        a.hunter && a !== m.puppet
+          ? 'HUNTER'
+          : a === m.puppet
+            ? 'CONTROL'
+            : a.sees
+              ? '! DETECTED'
+              : '◇  ' + Math.round(dist(a, p)) + ' m',
         '#ff7970',
         2.3,
       )
@@ -541,9 +586,11 @@ function hud() {
         a.type === 'lift' ? '#91eeff' : '#e3c6ff',
         a.type === 'lift' ? 3.25 : 1.98,
       )
-  if (!f && dist(p, exit) < 18) label(c, exit, 'EXTRACT', '#83ffc0', 0.48)
+  if (f === m.exit.f && dist(p, m.exit) < 18)
+    label(c, m.exit, 'EXTRACT', '#83ffc0', 0.48)
   document.body.classList.toggle('shadow', d)
-  $('floor').textContent = '0' + (f + 1) + ' ' + rooms[f].toUpperCase()
+  $('floor').textContent =
+    (m.city ? '' : '0' + (f + 1) + ' ') + rooms[f].toUpperCase()
   $('mode').textContent = m.puppet
     ? 'Possession ' + Math.ceil(m.timer) + 's'
     : d
@@ -561,17 +608,21 @@ function hud() {
     ? 'Decode violet terminal'
     : m.team.length
       ? 'Escort to extraction'
-      : m.civs[f].state === 'waiting'
-        ? 'Locate ' + m.civs[f].name
-        : 'Search other floors'
+      : m.civs.some((a) => a.f === f && a.state === 'waiting')
+        ? 'Locate ' +
+          m.civs.find((a) => a.f === f && a.state === 'waiting').name
+        : m.city
+          ? f === 3
+            ? 'Find a roof ladder'
+            : 'Return to street'
+          : 'Search other floors'
   $('rescue').textContent = m.safe + '/3 safe • ' + m.team.length + ' following'
   $('notice').textContent = m.noteTime > 0 ? m.hint : ''
   $('watch').hidden = !d
   if (d) {
     radar($('bodyFeed'), m.body, true)
     $('danger').textContent =
-      'F' +
-      (m.body.f + 1) +
+      (m.city ? rooms[m.body.f] : 'F' + (m.body.f + 1)) +
       ' • ' +
       (m.heat > 0
         ? 'DANGER • Q RECALL'
@@ -587,31 +638,45 @@ function hud() {
           : 'Hidden'
   $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
   $('meter').firstElementChild.style.width = m.heat + '%'
-  $('clock').textContent = selected
+  $('clock').textContent = m.lockdown
     ? 'LOCK ' + time(Math.ceil(m.remaining))
     : time(m.time)
-  $('clock').classList.toggle('urgent', selected && m.remaining < 60)
+  $('clock').classList.toggle('urgent', m.lockdown && m.remaining < 60)
   const target = m.target()
-  $('prompt').textContent = target
-    ? {
-        lift: (f < 2 ? 'E ↑ Up  ' : '') + (f > 0 ? 'C ↓ Down' : '') + ' · Lift',
-        memory: selected
-          ? m.unlocked[f]
-            ? 'Tracker offline'
-            : d
-              ? 'V · Decode tracker'
-              : 'E · Override −20s or Q then V'
-          : 'V · Read shadow memory',
-        civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
-        lure: 'E · Distract patrols',
-        lights: 'E · Cut lights',
-        exit: m.safe
-          ? 'E · Extract early'
-          : 'Green zone · Bring civilians here',
-      }[target.type]
-    : d && m.left < 6
-      ? 'Recall imminent · Q'
-      : ''
+  $('prompt').textContent = m.puppet
+    ? m.radioUsed
+      ? 'WASD · Control guard / R · Release'
+      : 'E · Stand down / R · Release'
+    : d && !m.possessed && m.guards.some((a) => touches(a, p))
+      ? 'R · Possess guard'
+      : target
+        ? {
+            lift: m.city
+              ? f === 3
+                ? 'E · Climb to roof'
+                : 'E · Descend to street'
+              : (f < 2 ? 'E ↑ Up  ' : '') +
+                (f > 0 ? 'C ↓ Down' : '') +
+                ' · Lift',
+            memory: selected
+              ? m.unlocked[f]
+                ? 'Tracker offline'
+                : d
+                  ? 'V · Decode tracker'
+                  : 'E · Override −20s or Q then V'
+              : 'V · Read shadow memory',
+            civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
+            lure: 'E · Distract patrols',
+            lights: 'E · Cut lights',
+            exit: m.safe
+              ? 'E · Extract early'
+              : m.city
+                ? 'Safe zone · Bring civilians here'
+                : 'Green zone · Bring civilians here',
+          }[target.type]
+        : d && m.left < 6
+          ? 'Recall imminent · Q'
+          : ''
   $('mtitle').textContent = document.body.classList.contains('large')
     ? 'TAP TO CLOSE'
     : 'RADAR'

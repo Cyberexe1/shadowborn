@@ -46,12 +46,71 @@ export function building(f) {
   return blocks
 }
 export const floors = [0, 1, 2].map(building)
+export const homes = [-10, 10].flatMap((x) =>
+  [-8, 2, 12].map((z) => ({ x, z })),
+)
+const block = (f, x, z, w, d, type = 'wall') => ({ x, z, w, d, type, f })
+const street = homes.flatMap(({ x, z }) => [
+  block(3, x, z - 3, 9, 0.32),
+  ...[-1, 1].flatMap((s) => [
+    block(3, x + s * 4.5, z, 0.32, 6),
+    block(3, x + s * 2.8, z + 3, 3.4, 0.32),
+  ]),
+  block(3, x - 3, z - 1.8, 2, 1, 'crate'),
+  block(3, x + 2.8, z - 1.3, 1.94, 1, 'table'),
+])
+const roof = [block(4, 0, -11, 32, 0.4), block(4, 0, 15, 32, 0.4)]
+for (const s of [-1, 1]) {
+  for (const z of [-7, 10]) roof.push(block(4, s * 14, z, 1.72, 1.72, 'tank'))
+  roof.push(block(4, s * 15.7, 2, 0.4, 26), block(4, s * 10, 2, 3, 3, 'crate'))
+  for (const z of [-6, 6.5]) street.push(block(3, s * 3.8, z, 1.5, 2, 'crate'))
+}
+// The two terraces connect across a single footbridge.
+roof.push(block(4, 0, -5.5, 10, 11, 'gap'), block(4, 0, 9.5, 10, 11, 'gap'))
+floors.push(street, roof)
+rooms.push('Lantern Row', 'Skybridge')
+export const cityRoutes = [
+  [-3, 14, -3, 8, 3],
+  [2, -10, 2, 5, 3],
+  [-16, 14, -16, -8, 3],
+  [16, -9, 16, 14, 3],
+  [-12, -2, 12, -2, 3],
+  [4, 18, 12, 18, 3],
+  [-13, -8, -13, 8, 4],
+  [7, -8, 7, 10, 4],
+  [-7, 2, 7, 2, 4],
+]
+export function shadowEnd(g) {
+  const dir = g.path[0].x > 0 ? -1 : 1
+  let end = point(g.x, g.z, g.f)
+  for (let i = 1; i <= 12; i++) {
+    const p = point(g.x + dir * i * 0.115, g.z + i * 0.16, g.f)
+    if (solid(p, false, 0.06)) break
+    end = p
+  }
+  return end
+}
+export function touches(g, p) {
+  if (g.f !== p.f || dist(g, p) > 2.8 || !clear(g, p)) return false
+  const end = shadowEnd(g),
+    dx = end.x - g.x,
+    dz = end.z - g.z
+  const k = clamp(
+    ((p.x - g.x) * dx + (p.z - g.z) * dz) / (dx * dx + dz * dz || 1),
+    0,
+    1,
+  )
+  return Math.hypot(p.x - g.x - dx * k, p.z - g.z - dz * k) < 0.39
+}
+
 export function inside(p, b, r) {
   return Math.abs(p.x - b.x) < b.w / 2 + r && Math.abs(p.z - b.z) < b.d / 2 + r
 }
 export function solid(p, shadow = false, r = 0.31) {
   if (Math.abs(p.x) > 19.5 || p.z > 24 || p.z < -13) return true
-  if (p.f && (Math.abs(p.x) > 15.65 || Math.abs(p.z) > 10.65)) return true
+  if (p.f === 4 && (Math.abs(p.x) > 15.65 || p.z > 15 || p.z < -11)) return true
+  if (p.f && p.f < 3 && (Math.abs(p.x) > 15.65 || Math.abs(p.z) > 10.65))
+    return true
   return floors[p.f].some(
     (b) => inside(p, b, r) && !(shadow && b.type === 'crate'),
   )
@@ -95,6 +154,18 @@ export const sites = [0, 1, 2].flatMap((f) => [
   { ...point(-1.8, 7.6, f), type: 'memory', name: 'Memory trace' },
   { ...point(1.8, -5, f), type: 'lights', name: 'Light relay' },
 ])
+for (const f of [3, 4])
+  for (const x of [-7, 7])
+    sites.push({
+      ...point(x, 13, f),
+      type: 'lift',
+      name: f === 3 ? 'Roof access' : 'To street',
+    })
+sites.push(
+  { ...point(-7, 10, 4), type: 'lights', name: 'Roof relay' },
+  { ...point(-2, 17, 3), type: 'lights', name: 'Street relay' },
+  { ...point(8, 7, 3), type: 'lure', name: 'Car alarm' },
+)
 export const notes = [
   'Intake log • “Mira hid in the northwest records bay.”',
   'Lab log • “Dev is waiting by the southeast emergency lift.”',
@@ -102,7 +173,10 @@ export const notes = [
 ]
 export class Mission {
   constructor(lockdown = false) {
-    this.lockdown = lockdown
+    this.city = lockdown === 'city'
+    lockdown = this.lockdown = lockdown === true
+    this.exit = point(0, 21, this.city ? 3 : 0)
+    this.walkers = []
     this.deadline = 240
     this.unlocked = [!lockdown, !lockdown, !lockdown]
     this.air = 0
@@ -127,15 +201,37 @@ export class Mission {
         }),
       )
     }
-    const patrols = lockdown
-      ? routes
-          .with(3, [-13, 6, -7, 6])
-          .with(5, [9, -5, 14, -5])
-          .with(6, [-12, -6, -8, -6])
-      : routes
-    this.guards = patrols.map(([x, z, a, b], i) => ({
-      ...point(x, z, Math.floor(i / 3)),
-      path: [point(x, z, Math.floor(i / 3)), point(a, b, Math.floor(i / 3))],
+    if (this.city) {
+      this.body.f = 3
+      this.unlocked.push(true, true)
+      this.civs = [point(-10, 11, 3), point(10, 1, 3), point(12, -7, 4)].map(
+        (p, i) => ({
+          ...p,
+          name: ['Asha', 'Ravi', 'Leela'][i],
+          state: 'waiting',
+          known: false,
+        }),
+      )
+      this.walkers = [-18, -2, 7].map((x, i) => ({
+        ...point(x, i === 0 ? 0 : 19, 3),
+        yaw: 0,
+      }))
+    }
+    const patrols = this.city
+      ? cityRoutes
+      : lockdown
+        ? routes
+            .with(3, [-13, 6, -7, 6])
+            .with(5, [9, -5, 14, -5])
+            .with(6, [-12, -6, -8, -6])
+        : routes
+    this.guards = patrols.map(([x, z, a, b, f], i) => ({
+      hunter: this.city && (i === 1 || i === 6),
+      ...point(x, z, f ?? Math.floor(i / 3)),
+      path: [
+        point(x, z, f ?? Math.floor(i / 3)),
+        point(a, b, f ?? Math.floor(i / 3)),
+      ],
       to: 1,
       yaw: Math.atan2(a - x, b - z),
       tag: 0,
@@ -149,10 +245,11 @@ export class Mission {
     this.uses = 0
     this.swapped = false
     this.possessed = false
+    this.radioUsed = false
     this.puppet = null
     this.timer = 0
     this.heat = 0
-    this.dark = [0, 0, 0]
+    this.dark = [0, 0, 0, 0, 0]
     this.time = 0
     this.outcome = ''
     this.known = new Set()
@@ -214,7 +311,7 @@ export class Mission {
     this.left = 30
     this.scans = 5
     this.uses = 2
-    this.say('Unseen • F scans nearby guards and civilians')
+    this.say('F scans • Enter a violet shadow and press R to control')
   }
   recall() {
     this.release()
@@ -226,6 +323,7 @@ export class Mission {
   release() {
     if (this.puppet) {
       this.puppet.freeze = 3
+      this.puppet.alert = 0
       this.puppet = null
       this.timer = 0
     }
@@ -262,16 +360,14 @@ export class Mission {
     }
     if (!this.detached || this.possessed)
       return this.say(this.possessed ? 'Possession spent' : 'Detach first.')
-    const g = this.guards.find(
-      (g) => dist(g, this.player) < 3 && clear(g, this.player),
-    )
-    if (!g) return this.say('Move within 3 m of a visible guard.')
+    const g = this.guards.find((g) => touches(g, this.player))
+    if (!g) return this.say('Step into the violet shadow at a guard’s feet.')
     this.puppet = g
-    this.timer = 10
+    this.timer = Math.min(10, this.left)
     this.possessed = true
     g.tag = this.time + 60
     g.alert = 0
-    this.say('Possessed • Lead the guard away. R releases.')
+    this.say('Guard controlled • E orders a stand-down • R releases.')
   }
   exchange() {
     if (!this.detached || this.puppet || this.swapped)
@@ -293,7 +389,7 @@ export class Mission {
       ...this.civs
         .filter((c) => c.state === 'waiting')
         .map((c) => ({ ...c, type: 'civilian', ref: c })),
-      { ...exit, type: 'exit', name: 'Extraction' },
+      { ...this.exit, type: 'exit', name: 'Extraction' },
     ]
     return (
       opts
@@ -307,6 +403,8 @@ export class Mission {
     )
   }
   memory() {
+    if (this.city)
+      return this.say('F scans houses and rooftops while detached.')
     if (!this.detached || this.puppet)
       return this.say('Detach before reading memories.')
     const p = this.player
@@ -318,12 +416,31 @@ export class Mission {
     this.ping = 3
   }
   interact(direction = 1) {
+    if (this.puppet) {
+      if (direction < 0 || this.radioUsed)
+        return this.say('R to release control')
+      this.radioUsed = true
+      let count = 0
+      for (const g of this.guards) {
+        if (
+          g !== this.puppet &&
+          g.f === this.puppet.f &&
+          dist(g, this.puppet) < 12
+        ) {
+          g.alert = 0
+          g.freeze = 8
+          count++
+        }
+      }
+      this.say('Radio stand-down • ' + count + ' nearby guards paused for 8s')
+      return
+    }
     const t = this.target()
     if (!t) return this.say('Move closer to a marker. Open the map with Tab.')
     const p = this.player
     if (t.type === 'lift') {
-      const next = p.f + direction
-      if (next < 0 || next > 2)
+      const next = this.city ? 7 - p.f : p.f + direction
+      if (!this.city && (next < 0 || next > 2))
         return this.say(
           next < 0 ? 'Ground floor • E goes up' : 'Top floor • C goes down',
         )
@@ -334,7 +451,7 @@ export class Mission {
           Object.assign(c, point(p.x, p.z, p.f), { steps: 0 }),
         )
       }
-      this.say('0' + (next + 1) + ' • ' + rooms[next])
+      this.say(rooms[next])
       return
     }
     if (t.type === 'memory') {
@@ -358,7 +475,7 @@ export class Mission {
     if (t.type === 'exit') {
       if (this.detached) return this.say('Recall to extract.')
       if (!this.safe)
-        return this.say('Find a civilian first. One waits on each floor.')
+        return this.say('Find a civilian and escort them here first.')
       return 'extract'
     }
     if (this.detached && !this.uses)
@@ -434,7 +551,7 @@ export class Mission {
         c.x += (q.x - c.x) * k
         c.z += (q.z - c.z) * k
       })
-      if (dist(b, exit) < 2.7 && this.team.length) {
+      if (dist(b, this.exit) < 2.7 && this.team.length) {
         for (const c of this.team) c.state = 'safe'
         this.say('Evacuated • ' + this.safe + ' / 3 safe')
         if (this.safe === 3) this.outcome = 'All signals home'
@@ -446,6 +563,17 @@ export class Mission {
       Math.abs(b.x) < 4.8 &&
       Math.abs(b.z - this.sweep) < 0.42 &&
       b.y < 0.55
+    this.walkers.forEach((w, i) => {
+      const u = this.time * 0.38 + i * 2
+      if (i === 0) w.z = 2 + 10 * Math.sin(u)
+      else w.x = (i === 1 ? -9 : 9) + 5 * Math.sin(u)
+      w.yaw = (i === 0 ? 0 : Math.PI / 2) + (Math.cos(u) < 0 ? Math.PI : 0)
+    })
+    const sheltered =
+      this.city &&
+      b.f === 3 &&
+      Math.abs(b.x) <= 2.5 &&
+      Math.abs(b.z - 21) <= 2.5
     let exposure = hit ? 50 : 0
     if (hit) this.alarm = 4
     for (const g of this.guards) {
@@ -457,10 +585,13 @@ export class Mission {
       const d = dist(b, g),
         angle = Math.atan2(b.x - g.x, b.z - g.z)
       const range =
-        (this.dark[g.f] ? (this.lockdown ? 2.4 : 4) : 8.5) *
+        (this.dark[g.f] ? (this.lockdown || this.city ? 2.4 : 4) : 8.5) *
         (this.crouch ? 0.62 : 1)
       g.sees =
-        d < range && (d < 1.15 || Math.cos(angle - g.yaw) > 0.65) && clear(g, b)
+        !sheltered &&
+        d < range &&
+        (d < 1.15 || Math.cos(angle - g.yaw) > 0.65) &&
+        clear(g, b)
       if (g.sees) {
         g.alert = 3
         g.last = { ...b }
@@ -468,14 +599,31 @@ export class Mission {
         this.alarm = 4
       } else g.alert = Math.max(0, g.alert - dt)
       const l = this.lures[g.f]
-      const goal =
-        g.alert > 0 ? g.last : l && l.until > this.time ? l : g.path[g.to]
+      const hunt =
+        g.hunter &&
+        this.detached &&
+        !this.puppet &&
+        !this.dark[g.f] &&
+        dist(g, this.player) < 6 &&
+        clear(g, this.player)
+      if (hunt && dist(g, this.player) < 0.65) {
+        this.recall()
+        this.say('Hunter broke the link • Shadow recalled')
+        continue
+      }
+      const goal = hunt
+        ? this.player
+        : g.alert > 0
+          ? g.last
+          : l && l.until > this.time
+            ? l
+            : g.path[g.to]
       if (dist(g, goal) < 0.35) {
         if (goal === g.path[g.to]) g.to = 1 - g.to
         else g.yaw += dt
       } else {
         g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z)
-        const v = dt * (g.alert ? 2.45 : 1.08)
+        const v = dt * (hunt ? 2.9 : g.alert ? 2.45 : 1.08)
         move(g, Math.sin(g.yaw) * v, Math.cos(g.yaw) * v)
       }
     }

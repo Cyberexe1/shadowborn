@@ -12,7 +12,7 @@ You have three detachments per mission. Each lasts 30 seconds and ends immediate
 | Shift, Ctrl, Space | Sprint, sneak, jump |
 | Q, F, V | Detach or recall, scan, read a violet memory |
 | E, C | Interact or take lift up, take lift down |
-| R | Possess a nearby guard once for up to ten seconds |
+| R | Enter a violet cast shadow and possess its guard once for up to ten seconds |
 | X | Exchange position and spend all remaining charges before starting an escort |
 | B | Send the body forward for two seconds |
 | Tab, Esc | Map, pause |
@@ -35,8 +35,14 @@ The mission simulation and automated tests run independently of the renderer. Th
 
 ## Campaign
 
-Choose either mission on the title screen. Completing Nightfall with three rescues gives you a direct route to Lockdown.
+Choose any mission on the title screen. Completing Nightfall with three rescues gives you a direct route to Lockdown.
 
 **01 / Nightfall** — Explore Blacksite 09 at your own pace. Learn the patrols and bring everyone home.
 
 **02 / Lockdown** — Return to the site under emergency lighting. Four minutes remain before the gates close. New patrol routes and three different survivors change the rescue order. On each floor, take your shadow to the violet terminal near the central entrance and press V to disable the survivor’s tracker. You can also press E there in person for a 20-second penalty. Each terminal marks that floor’s survivor on radar. A red beam sweeps the central passage and raises exposure even when your body is unattended. Cut the light relay before crossing to suspend it for 25 seconds.
+
+**03 / [Lantern Row](https://shadowborn-seven.vercel.app/?mission=3)** — Start in the green square, where patrols cannot spot your body. Search the near west and middle east houses for Asha and Ravi. Cyan ladders in both southern houses lead to two terraces connected by a skybridge. Press E to climb or descend. Leela is on the northeast roof. Avoid red hunters while scouting. They can force a recall if they catch your shadow. Orange power relays interrupt their tracking for 25 seconds.
+
+### Shadow possession
+
+In all three missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.

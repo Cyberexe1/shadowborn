@@ -636,3 +636,21 @@ h2 {
     margin-top: 3px;
   }
 }
+#missions #third[aria-pressed='true'] {
+  color: #efbd83;
+}
+#missions {
+  gap: 6px;
+}
+#missions button {
+  font-size: clamp(12px, 1.42vw, 17px);
+  padding: 8px;
+  letter-spacing: 1px;
+}
+@media (max-width: 450px) {
+  #missions button {
+    font-size: 3.22vw;
+    padding: 5px 4px;
+    letter-spacing: 0.3px;
+  }
+}

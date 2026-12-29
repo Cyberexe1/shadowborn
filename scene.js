@@ -1,10 +1,19 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { floors, sites, clear, dist, point } from './mission.js'
+import {
+  floors,
+  sites,
+  clear,
+  dist,
+  point,
+  homes,
+  shadowEnd,
+  touches,
+} from './mission.js'
 const pi = Math.PI
 const box = new T.BoxGeometry(),
   cyl = new T.CylinderGeometry(0.5, 0.5, 1, 10),
-  ball = new T.SphereGeometry(0.5, 12, 10)
+  ball = new T.SphereGeometry(0.5, 10, 7)
 const mats = new Map()
 function mat(color) {
   if (!mats.has(color))
@@ -51,14 +60,27 @@ function label(group, str, x, y, z, w, color = '#afffe4', ry = 0) {
   )
   obj.rotation.y = ry
 }
+const clothMaterial = new T.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.72,
+  metalness: 0.08,
+})
 function batch(root) {
   const buckets = new Map()
   for (const o of [...root.children]) {
     if (!o.isMesh || o.material.transparent || o.material.map) continue
     o.updateMatrix()
     const geo = o.geometry.clone().applyMatrix4(o.matrix)
-    if (!buckets.has(o.material)) buckets.set(o.material, [])
-    buckets.get(o.material).push(geo)
+    let material = o.material
+    if (material.isMeshStandardMaterial) {
+      const count = geo.attributes.position.count,
+        colors = new Float32Array(count * 3)
+      for (let i = 0; i < count; i++) material.color.toArray(colors, 3 * i)
+      geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+      material = clothMaterial
+    }
+    if (!buckets.has(material)) buckets.set(material, [])
+    buckets.get(material).push(geo)
     root.remove(o)
   }
   for (const [material, geos] of buckets) {
@@ -93,127 +115,248 @@ function groundTexture() {
   tex.anisotropy = 4
   return tex
 }
-function human(type) {
+// Elliptical sections allow a fitted silhouette with separate joints and clothing.
+function profile(parent, color, rows) {
+  const pos = [],
+    uv = [],
+    index = [],
+    n = 14
+  rows.forEach(([y, w, d, z = 0], i) => {
+    for (let j = 0; j < n; j++) {
+      const a = (j * 2 * pi) / n
+      pos.push(Math.sin(a) * w, y, z + Math.cos(a) * d)
+      uv.push(j / n, i / rows.length)
+      const k = i * n + j,
+        l = i * n + ((j + 1) % n)
+      if (i) index.push(k - n, l - n, k, k, l - n, l)
+    }
+  })
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return part(parent, color, 0, 0, 0, 1, 1, 1, g)
+}
+function human(type, id = 0) {
   const root = new T.Group(),
     body = new T.Group()
   root.add(body)
-  const purple = type === 'shadow',
-    guard = type === 'guard',
-    civil = type === 'civil'
-  const coat = purple
-    ? '#361368'
+  const guard = type === 'guard',
+    civil = type === 'civil',
+    shadow = type === 'shadow',
+    hero = type === 'player'
+  const skin = shadow ? '#362159' : ['#bd7a54', '#985638', '#d79a73'][id % 3]
+  const coat = shadow
+    ? '#34165d'
     : guard
-      ? '#352f32'
+      ? '#463d39'
       : civil
-        ? '#a47a39'
-        : '#192832'
-  const armor = purple
-    ? '#57229c'
+        ? ['#c48035', '#448592', '#a8584a', '#47745d'][id % 4]
+        : '#183745'
+  const trim = shadow
+    ? '#5b3095'
     : guard
-      ? '#4c4c4a'
+      ? '#272e33'
       : civil
-        ? '#b39764'
-        : '#2a3c43'
-  const led = purple
-    ? '!#cf96ff'
+        ? '#493842'
+        : '#294f5d'
+  const pants = shadow ? '#24133e' : civil ? '#344153' : '#1b2630'
+  const leather = shadow ? '#1c1032' : '#191c22',
+    hair = shadow ? '#1c1032' : id % 3 === 1 ? '#49291f' : '#211b20'
+  const accent = shadow
+    ? '!#d298ff'
     : guard
-      ? '!#ff4b36'
+      ? '!#ff6653'
       : civil
-        ? '!#f4df85'
-        : '!#94ffdb'
-  const boot = purple ? '#27104c' : '#0a131d'
-  part(body, coat, 0, 1.19, 0, 0.5, 0.61, 0.34, cyl)
-  part(body, armor, 0, 1.32, -0.01, 0.58, 0.36, 0.38, ball)
-  part(body, boot, 0, 1.03, 0, 0.52, 0.09, 0.37)
-  part(body, coat, 0, 1.58, 0, 0.24, 0.25, 0.23, cyl)
-  part(body, guard ? armor : coat, 0, 1.75, -0.025, 0.44, 0.5, 0.45, ball)
-  part(body, civil ? '#ad866a' : boot, 0, 1.73, 0.138, 0.31, 0.32, 0.18, ball)
-  if (!civil) {
-    part(body, led, 0, 1.76, 0.225, 0.215, 0.033, 0.02)
-    part(body, armor, 0, 1.29, -0.206, 0.39, 0.43, 0.14)
-    for (let i = -1; i <= 1; i++)
-      part(body, led, i * 0.073, 1.34, -0.283, 0.041, 0.11, 0.012).rotation.z =
-        -0.28
-    for (const s of [-1, 1]) {
-      part(body, boot, s * 0.19, 1.04, -0.218, 0.11, 0.14, 0.11)
-      part(body, armor, s * 0.28, 1.425, 0, 0.2, 0.19, 0.36, ball)
+        ? '#edc89a'
+        : '!#72ecd1'
+  const oval = (o, c, x, y, z, w, h, d) => part(o, c, x, y, z, w, h, d, ball)
+  profile(body, coat, [
+    [0.84, 0.18, 0.13],
+    [0.96, 0.19, 0.135],
+    [1.1, 0.159, 0.116],
+    [1.29, 0.213, 0.14],
+    [1.39, 0.223, 0.125],
+    [1.45, 0.16, 0.098],
+    [1.47, 0.067, 0.076],
+  ])
+  oval(body, skin, 0, 1.485, 0, 0.148, 0.195, 0.156)
+  profile(body, skin, [
+    [1.52, 0.036, 0.047, 0.052],
+    [1.546, 0.076, 0.076, 0.03],
+    [1.61, 0.106, 0.105, 0.012],
+    [1.69, 0.106, 0.115],
+    [1.753, 0.078, 0.086],
+    [1.78, 0, 0],
+  ])
+  oval(body, skin, 0, 1.616, 0.115, 0.036, 0.061, 0.044)
+  oval(body, shadow ? hair : '#713e35', 0, 1.573, 0.106, 0.063, 0.011, 0.01)
+  oval(body, hair, 0, 1.702, -0.03, 0.238, 0.213, 0.228)
+  for (let i = -3; i <= 3; i++) {
+    const lock = oval(
+      body,
+      hair,
+      i * 0.028,
+      1.76 - 0.003 * i * i,
+      0.042,
+      0.064,
+      0.091,
+      0.154,
+    )
+    lock.rotation.z = -0.52
+    lock.rotation.x = -0.33 + i * 0.06
+  }
+  if (civil && id % 2 === 0)
+    oval(body, hair, 0, 1.607, -0.103, 0.217, 0.293, 0.122)
+  if (guard) {
+    oval(body, trim, 0, 1.757, 0, 0.26, 0.133, 0.28)
+    oval(body, leather, 0, 1.711, 0.107, 0.238, 0.026, 0.161)
+    part(body, accent, 0, 1.743, 0.137, 0.068, 0.017, 0.009)
+  }
+  for (const s of [-1, 1]) {
+    oval(body, skin, s * 0.104, 1.613, -0.005, 0.035, 0.065, 0.044)
+    oval(
+      body,
+      shadow ? accent : '#efe2cc',
+      s * 0.044,
+      1.644,
+      0.108,
+      0.042,
+      0.014,
+      0.009,
+    )
+    if (!shadow) oval(body, hair, s * 0.044, 1.644, 0.113, 0.014, 0.015, 0.007)
+    oval(body, hair, s * 0.044, 1.663, 0.108, 0.057, 0.012, 0.012).rotation.z =
+      0.13 * s
+    if (!civil) {
+      for (const v of [-1, 1])
+        part(
+          body,
+          leather,
+          s * 0.131,
+          1.284,
+          v * 0.107,
+          0.047,
+          0.33,
+          0.041,
+        ).rotation.z = -s * 0.16
+      part(body, trim, s * 0.164, 1.02, 0.06, 0.092, 0.129, 0.108)
     }
   }
-  if (!guard && !civil) {
-    part(body, coat, 0, 1.755, -0.067, 0.5, 0.54, 0.49, ball)
-    part(body, armor, 0, 1.55, -0.055, 0.52, 0.18, 0.48, cyl)
-    part(body, led, 0, 1.531, -0.054, 0.526, 0.025, 0.485, cyl)
-    part(body, coat, 0, 0.91, -0.154, 0.57, 0.54, 0.17).rotation.x = -0.22
+  if (hero || shadow) {
+    profile(body, trim, [
+      [1.384, 0.167, 0.146],
+      [1.437, 0.192, 0.175, -0.025],
+      [1.488, 0.144, 0.148, -0.019],
+      [1.51, 0.094, 0.098],
+    ])
+    oval(body, coat, 0, 1.35, -0.146, 0.343, 0.284, 0.14)
+    for (const s of [-1, 1])
+      part(
+        body,
+        accent,
+        s * 0.038,
+        1.323,
+        -0.217,
+        0.017,
+        0.11,
+        0.011,
+      ).rotation.z = s * -0.72
+    profile(body, coat, [
+      [0.655, 0.249, 0.185, -0.056],
+      [0.864, 0.214, 0.159, -0.024],
+      [0.99, 0.188, 0.14],
+    ])
+    part(body, accent, 0, 1.455, 0.151, 0.101, 0.014, 0.012)
   }
-  if (guard) part(body, armor, 0, 1.87, 0.05, 0.47, 0.16, 0.49, cyl)
-  const limbs = []
+  if (guard) {
+    part(body, trim, 0, 1.243, -0.122, 0.311, 0.29, 0.091)
+    part(body, accent, 0, 1.29, -0.173, 0.201, 0.024, 0.012)
+  }
+  if (!civil) part(body, leather, 0, 1.01, 0, 0.399, 0.067, 0.287, cyl)
+  const joints = []
   for (let i = 0; i < 4; i++) {
     const leg = i < 2,
       s = i % 2 ? 1 : -1,
-      o = new T.Group()
-    body.add(o)
-    o.position.set(s * (leg ? 0.139 : 0.328), leg ? 0.96 : 1.417, 0)
-    part(
-      o,
-      coat,
-      0,
-      leg ? -0.215 : -0.159,
-      0,
-      leg ? 0.215 : 0.16,
-      leg ? 0.435 : 0.315,
-      leg ? 0.242 : 0.18,
-      cyl,
+      upper = new T.Group(),
+      lower = new T.Group()
+    body.add(upper)
+    upper.add(lower)
+    upper.position.set(s * (leg ? 0.096 : 0.224), leg ? 0.927 : 1.374, 0)
+    lower.position.y = leg ? -0.427 : -0.318
+    const cloth = leg ? pants : coat
+    oval(upper, cloth, 0, 0, 0, leg ? 0.188 : 0.15, 0.157, leg ? 0.209 : 0.17)
+    profile(
+      upper,
+      cloth,
+      leg
+        ? [
+            [-0.442, 0.069, 0.074],
+            [-0.33, 0.073, 0.084],
+            [-0.13, 0.095, 0.105],
+            [0, 0.09, 0.094],
+          ]
+        : [
+            [-0.32, 0.054, 0.058],
+            [-0.14, 0.072, 0.079],
+            [0, 0.074, 0.083],
+          ],
     )
-    part(
-      o,
-      armor,
-      0,
-      leg ? -0.45 : -0.3,
-      0.03,
-      leg ? 0.195 : 0.149,
-      0.18,
-      0.19,
-      ball,
+    oval(lower, cloth, 0, 0, 0, leg ? 0.142 : 0.116, 0.134, leg ? 0.16 : 0.116)
+    profile(
+      lower,
+      cloth,
+      leg
+        ? [
+            [-0.403, 0.059, 0.068],
+            [-0.291, 0.061, 0.069],
+            [-0.142, 0.078, 0.083, -0.014],
+            [0, 0.068, 0.073],
+          ]
+        : [
+            [-0.255, 0.044, 0.046],
+            [-0.121, 0.057, 0.064],
+            [0, 0.055, 0.056],
+          ],
     )
-    part(
-      o,
-      boot,
-      0,
-      leg ? -0.65 : -0.46,
-      leg ? -0.025 : 0.06,
-      leg ? 0.17 : 0.135,
-      leg ? 0.39 : 0.3,
-      leg ? 0.186 : 0.14,
-      cyl,
-    )
-    part(
-      o,
-      boot,
-      0,
-      leg ? -0.88 : -0.63,
-      leg ? 0.05 : 0.11,
-      leg ? 0.2 : 0.128,
-      leg ? 0.16 : 0.15,
-      leg ? 0.352 : 0.13,
-    )
-    if (!leg) part(o, led, 0, -0.23, 0, 0.169, 0.04, 0.188, cyl)
-    batch(o)
-    limbs.push(o)
+    if (leg) {
+      oval(lower, leather, 0, -0.397, 0, 0.149, 0.177, 0.171)
+      oval(lower, leather, 0, -0.433, 0.055, 0.159, 0.126, 0.27)
+      part(lower, leather, 0, -0.479, 0.056, 0.148, 0.037, 0.243)
+    } else {
+      upper.rotation.z = s * 0.09
+      part(upper, accent, 0, -0.168, 0, 0.151, 0.024, 0.166, cyl)
+      oval(lower, civil ? skin : leather, 0, -0.311, 0.017, 0.086, 0.151, 0.103)
+      oval(
+        lower,
+        civil ? skin : leather,
+        -s * 0.036,
+        -0.289,
+        0.054,
+        0.045,
+        0.077,
+        0.052,
+      )
+    }
+    batch(upper)
+    batch(lower)
+    joints.push({ upper, lower, s, leg })
   }
   batch(body)
   const shade = part(
     root,
     new T.MeshBasicMaterial({
-      color: '#010507',
+      color: '#020508',
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.62,
     }),
     0,
-    0.018,
+    0.025,
     0,
-    0.92,
-    0.013,
-    0.58,
+    0.7,
+    0.012,
+    0.43,
     cyl,
   )
   return {
@@ -222,23 +365,235 @@ function human(type) {
     pose(p, t, moving, crouch = false) {
       root.position.set(p.x, p.y || 0, p.z)
       root.rotation.y = p.yaw || 0
+      const step = t * (guard ? 5.3 : 9.4),
+        wave = moving ? Math.sin(step) : 0
       body.position.y =
-        (moving
-          ? Math.abs(Math.sin(t * 10)) * 0.046
-          : Math.sin(t * 3) * 0.012) - (crouch ? 0.25 : 0)
-      body.rotation.x = crouch ? 0.33 : 0
-      limbs.forEach(
-        (l, i) =>
-          (l.rotation.x =
-            (i < 2 ? 1 : -1) *
-              (i % 2 ? 1 : -1) *
-              (moving ? 0.56 * Math.sin(t * 10) : 0.06) +
-            (crouch && i < 2 ? -0.48 : 0)),
-      )
+        (moving ? 0.032 * Math.abs(wave) : 0.007 * Math.sin(t * 2.7)) -
+        (crouch ? 0.225 : 0)
+      body.rotation.x = crouch ? 0.29 : moving ? 0.055 : 0
+      body.rotation.y = 0.085 * wave
+      for (const { upper, lower, s, leg } of joints) {
+        upper.rotation.x = leg
+          ? (crouch ? -1.03 : -0.13) + s * wave * 0.46
+          : (crouch ? 0.09 : 0.15) - s * wave * 0.43
+        lower.rotation.x = leg
+          ? (crouch ? 1.41 : 0.19) +
+            (moving ? Math.max(0, s * Math.cos(step)) * 0.77 : 0)
+          : moving
+            ? -0.84
+            : -0.33
+      }
       shade.visible = !p.y
     },
   }
 }
+function district(g, f, walls, texture) {
+  const dark = '#273340',
+    wood = '#683d31',
+    stone = '#8d8981',
+    gold = '!#ffbc72'
+  const slab = (c, x, y, z, w, h, d) => part(g, c, x, y, z, w, h, d)
+  const surface = new T.MeshStandardMaterial({
+    map: texture,
+    color: '#899297',
+    roughness: 0.57,
+  })
+  if (f === 3) {
+    slab(surface, 0, -0.1, 4, 44, 0.2, 42)
+    for (const s of [-1, 1]) {
+      slab('#64676b', s * 12.7, 0.006, 5, 15.6, 0.03, 40)
+      slab(stone, s * 4.95, 0.035, 5, 0.18, 0.087, 40)
+      for (let z = -12; z < 20; z += 3) {
+        slab('#ced2bd', s * 2.8, 0.018, z, 0.08, 0.014, 1.55)
+      }
+      for (let z of [-3, 7, 17]) {
+        part(g, dark, s * 4.8, 2.1, z, 0.1, 4.2, 0.1, cyl)
+        slab(dark, s * 4.18, 4.12, z, 1.4, 0.09, 0.15)
+        slab(gold, s * 3.72, 4, z, 0.67, 0.13, 0.3)
+      }
+      {
+        slab('!#90ffbe', s * 2.5, 0.048, 21, 0.075, 0.02, 5)
+        slab('!#90ffbe', 0, 0.048, 21 + s * 2.5, 5, 0.02, 0.075)
+      }
+    }
+    for (let x = -3; x <= 3; x++)
+      slab('#afb1a5', x, 0.022, 16, 0.54, 0.02, 1.38)
+    for (const [i, { x, z }] of homes.entries()) {
+      const stucco = [
+        '#ba886a',
+        '#577985',
+        '#ae7060',
+        '#ceaa79',
+        '#778f84',
+        '#657890',
+      ][i]
+      const front = z + 3
+      slab('#805746', x, 0.028, z, 8.9, 0.032, 5.9)
+      for (const b of walls.filter(
+        (b) =>
+          Math.abs(b.x - x) < 4.6 &&
+          Math.abs(b.z - z) < 3.1 &&
+          b.type === 'wall',
+      ))
+        slab(stucco, b.x, 1.65, b.z, b.w, 3.3, b.d)
+      slab(stucco, x, 3.05, front, 2.25, 0.5, 0.32)
+      slab(stucco, x, 4.87, z, 9.32, 3.26, 6.32)
+      slab(wood, x, 3.3, z, 9.68, 0.21, 6.6)
+      slab(stone, x, 6.52, z, 9.79, 0.23, 6.75)
+      for (const s of [-1, 1]) {
+        const slope = slab(
+          i % 2 ? '#733c36' : '#33475a',
+          x,
+          7.25,
+          z + s * 1.72,
+          9.87,
+          0.19,
+          3.95,
+        )
+        slope.rotation.x = 0.38 * s
+        for (let j = 0; j < 10; j++)
+          slab(
+            '#3b3740',
+            x,
+            7.95 - j * 0.14,
+            z + s * j * 0.35,
+            9.89,
+            0.054,
+            0.09,
+          )
+        slab(wood, x + s * 1.06, 1.4, front + 0.19, 0.139, 2.8, 0.16)
+        for (const h of [1.6, 4.84]) {
+          const wx = x + s * 2.89
+          slab(dark, wx, h, front + 0.19, 1.68, 1.77, 0.14)
+          slab(
+            i + s + h > 5 ? gold : '!#89b9c0',
+            wx,
+            h,
+            front + 0.27,
+            1.43,
+            1.52,
+            0.06,
+          )
+          slab(wood, wx, h, front + 0.32, 0.082, 1.58, 0.08)
+          slab(wood, wx, h + 0.17, front + 0.32, 1.48, 0.092, 0.08)
+          slab(stone, wx, h - 0.88, front + 0.3, 1.93, 0.115, 0.37)
+          for (const a of [-1, 1]) {
+            const side = x + s * 4.69
+            slab(dark, side, h, z + a * 1.45, 0.17, 1.7, 1.4)
+            slab(
+              (i + a) % 2 ? gold : '#405965',
+              side + s * 0.1,
+              h,
+              z + a * 1.45,
+              0.072,
+              1.48,
+              1.17,
+            )
+            slab(wood, side + s * 0.16, h, z + a * 1.45, 0.05, 0.08, 1.21)
+            slab(wood, side + s * 0.16, h, z + a * 1.45, 0.05, 1.5, 0.07)
+          }
+        }
+      }
+      slab(wood, x, 2.84, front + 0.26, 2.4, 0.17, 0.54)
+      slab(gold, x, 2.72, front + 0.32, 0.62, 0.043, 0.17)
+      slab(dark, x, 4.57, front + 0.2, 1.63, 2.35, 0.13)
+      slab('#db9768', x, 4.68, front + 0.28, 1.37, 1.93, 0.07)
+      slab(stone, x, 3.43, front + 0.72, 3.92, 0.16, 1.26)
+      slab(dark, x, 4.33, front + 1.33, 3.94, 0.09, 0.08)
+      for (let j = -7; j <= 7; j++)
+        slab(dark, x + j * 0.27, 3.87, front + 1.32, 0.044, 0.9, 0.05)
+      slab('#24303c', x, 3.06, front + 0.45, 2.1, 0.38, 0.08)
+      label(
+        g,
+        ['BANYAN', 'KIRAN', 'LOTUS', 'INDIGO', 'SAFFRON', 'MONSOON'][i],
+        x,
+        3.05,
+        front + 0.5,
+        1.65,
+        '#ffdfab',
+      )
+      // A table, cushions, a framed print and an interior lamp.
+      slab(wood, x + 2.8, 0.69, z - 1.3, 1.94, 0.12, 1)
+      for (const side of [-1, 1])
+        slab(wood, x + 2.8 + side * 0.77, 0.35, z - 1.3, 0.12, 0.7, 0.85)
+      slab(gold, x + 3, 0.99, z - 1.4, 0.3, 0.45, 0.3)
+      slab('#c4a07a', x, 1.7, z - 2.78, 2.32, 1.42, 0.07)
+      slab('#345966', x, 1.7, z - 2.71, 2.09, 1.23, 0.07)
+      slab('#ba805c', x + 3, 7.35, z - 1, 0.72, 2.25, 0.78)
+    }
+  } else {
+    for (const s of [-1, 1]) {
+      slab(surface, s * 10.5, -0.12, 2, 11, 0.24, 26)
+      for (const z of [-5.5, 9.5]) slab(dark, s * 5, 0.45, z, 0.15, 0.9, 11)
+      for (const z of [-7, 10]) {
+        part(g, '#455769', s * 14, 1.1, z, 1.74, 2.2, 1.74, cyl)
+        for (const h of [0.2, 1.75, 2.21])
+          part(g, dark, s * 14, h, z, 1.85, 0.108, 1.85, cyl)
+      }
+      for (const z of [0, 4]) {
+        slab(dark, 0, 0.55, z, 10, 1.1, 0.12)
+        slab('!#79ede1', 0, 1.12, z, 10, 0.06, 0.12)
+      }
+    }
+    for (let j = 0; j < 40; j++)
+      slab(wood, j * 0.25 - 4.875, -0.07, 2, 0.242, 0.14, 4)
+    for (const b of walls.filter((b) => b.type === 'wall'))
+      slab(stone, b.x, 0.52, b.z, b.w, 1.04, b.d)
+  }
+  for (const b of walls.filter((b) => b.type === 'crate')) {
+    slab(dark, b.x, 0.62, b.z, b.w, 1.24, b.d)
+    slab('#6d8991', b.x, 1.23, b.z, b.w + 0.04, 0.08, b.d + 0.04)
+    for (let h of [0.2, 1])
+      slab('#957448', b.x, h, b.z, b.w + 0.03, 0.06, b.d + 0.03)
+  }
+  for (const x of [-7, 7]) {
+    for (const s of [-1, 1])
+      slab('!#86faff', x + s * 0.55, 1.59, 12.66, 0.06, 3.18, 0.06)
+    for (let h = 0.26; h < 3; h += 0.31)
+      slab('#86a2ae', x, h, 12.66, 1.1, 0.071, 0.08)
+    label(g, f === 3 ? 'ROOF' : 'DOWN', x, 3.2, 12.75, 1.55)
+  }
+  for (const site of sites.filter((o) => o.f === f && o.type !== 'lift')) {
+    slab(dark, site.x, 0.64, site.z, 0.5, 1.28, 0.46)
+    slab('!#ffab62', site.x, 1.3, site.z, 0.52, 0.15, 0.48)
+  }
+  for (let i = 0; i < 36; i++) {
+    const side = i % 4,
+      x = side < 2 ? (side ? 26 : -26) : ((i % 9) - 4) * 6,
+      z = side < 2 ? ((i % 9) - 4) * 6 : side === 2 ? -19 : 31
+    const h = 8 + ((i * 13) % 21) - (f === 4 ? 6 : 0)
+    slab('#223044', x, h / 2 - 4, z, 5.8, h + 8, 5.8)
+    for (let j = 0; j < h - 1; j += 2.2)
+      for (let k = -2; k <= 2; k++)
+        if (Math.sin(i * k + j) > -0.2)
+          slab(
+            k % 2 ? '!#ab9277' : '!#82a7be',
+            x + (side < 2 ? -Math.sign(x) * 2.93 : k),
+            j,
+            z + (side < 2 ? k : -Math.sign(z) * 2.93),
+            side < 2 ? 0.1 : 0.54,
+            0.87,
+            side < 2 ? 0.57 : 0.1,
+          )
+  }
+  batch(g)
+  return g
+}
+function castShadow() {
+  const o = new T.Group()
+  const ink = new T.MeshBasicMaterial({ color: 0x100f19 })
+  for (const s of [-1, 1]) {
+    part(o, ink, s * 0.098, 0, 0.233, 0.126, 0.009, 0.52, ball).rotation.y =
+      -0.16 * s
+    part(o, ink, s * 0.212, 0, 0.575, 0.084, 0.009, 0.37, ball).rotation.y =
+      -0.31 * s
+  }
+  part(o, ink, 0, 0, 0.614, 0.412, 0.01, 0.44, ball)
+  part(o, ink, 0, 0, 0.887, 0.253, 0.01, 0.213, ball)
+  batch(o)
+  return { o, ink }
+}
+
 export class View {
   constructor() {
     this.renderer = new T.WebGLRenderer({
@@ -274,6 +629,7 @@ export class View {
     this.levels = floors.map((walls, f) => {
       const g = new T.Group()
       this.scene.add(g)
+      if (f > 2) return district(g, f, walls, texture)
       const floor = new T.MeshStandardMaterial({
         map: texture,
         color: f ? '#94aaba' : '#748692',
@@ -404,10 +760,14 @@ export class View {
       batch(g)
       return g
     })
+    this.casts = Array.from({ length: 9 }, () => castShadow())
+    this.casts.forEach(({ o }) => this.scene.add(o))
+    this.walkers = Array.from({ length: 3 }, (_, i) => human('civil', i + 1))
+    this.walkers.forEach((w) => this.scene.add(w.root))
     this.human = human('player')
     this.spirit = human('shadow')
-    this.guards = Array.from({ length: 9 }, () => human('guard'))
-    this.civs = Array.from({ length: 3 }, () => human('civil'))
+    this.guards = Array.from({ length: 9 }, (_, i) => human('guard', i))
+    this.civs = Array.from({ length: 3 }, (_, i) => human('civil', i))
     for (const a of [this.human, this.spirit, ...this.guards, ...this.civs])
       this.scene.add(a.root)
     this.ring = part(
@@ -540,11 +900,19 @@ export class View {
       s = m.detached,
       c = this.camera
     this.levels.forEach((v, i) => (v.visible = f === i))
-    this.rain.visible = f === 0
+    this.rain.visible = f === 0 || m.city
     this.rain.position.y = -((t * 7) % 9)
-    this.light.position.set(f ? 7 : -7, 3.6, f ? -6 : 16)
-    this.torch.position.set(p.x, 2.85, p.z + 1)
-    this.torch.color.set(s ? 0xbd86ff : 0xb3fff3)
+    this.light.position.set(
+      m.city ? 3 : f ? 7 : -7,
+      3.6,
+      m.city ? 14 : f ? -6 : 16,
+    )
+    this.torch.position.set(
+      menu ? 3.9 : p.x,
+      menu ? 2.55 : 2.85,
+      menu ? 20.6 : p.z + 1,
+    )
+    this.torch.color.set(s ? 0xbd86ff : menu ? 0xffdfb8 : 0xb3fff3)
     this.moon.intensity = s ? 1.15 : m.dark[f] > 0 ? 0.33 : 2.1
     this.scene.fog.color.set(s ? '#463462' : m.lockdown ? '#592731' : '#193341')
     this.scene.background.set(m.lockdown ? '#48202b' : '#142633')
@@ -555,9 +923,30 @@ export class View {
     this.human.pose(m.body, t, (!s && m.walking) || !!m.command, s || m.crouch)
     this.spirit.root.visible = s && !m.puppet
     this.spirit.pose(m.player, t, m.walking)
+    this.walkers.forEach((w, i) => {
+      w.root.visible = !menu && f === 3
+      if (f === 3) w.pose(m.walkers[i], t + i, true)
+    })
     this.guards.forEach((o, i) => {
       const a = m.guards[i]
-      o.root.visible = a.f === f
+      o.root.visible = !menu && a.f === f
+      const { o: shade, ink } = this.casts[i]
+      shade.visible = o.root.visible && a !== m.puppet
+      if (shade.visible) {
+        const e = shadowEnd(a)
+        shade.position.set(a.x, 0.059, a.z)
+        shade.scale.z = dist(e, a)
+        shade.rotation.y = Math.atan2(e.x - a.x, e.z - a.z)
+        ink.color.set(
+          s && !m.possessed
+            ? touches(a, m.player)
+              ? 0x8fffe1
+              : a.hunter
+                ? 0xff6262
+                : 0xaa6aeb
+            : 0x0b1019,
+        )
+      }
       o.pose(a, t + i, a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1))
     })
     this.civs.forEach((o, i) => {
@@ -570,7 +959,7 @@ export class View {
     this.ring.scale.setScalar(12 * (1 - Math.min(1, m.ping)) + 0.4)
     if (menu) {
       const mobile = c.aspect < 1
-      this.human.pose({ x: 2.3, z: 18.4, yaw: 2.63 }, t, false)
+      this.human.pose({ x: 3.16, z: 18.22, yaw: 0.15 }, t, false)
       c.position.set(4.65 + 0.15 * Math.sin(t * 0.33), 1.38, 20.6)
       c.lookAt(mobile ? 1.65 : -1.7, mobile ? 1.9 : 1.72, 16)
     } else {
