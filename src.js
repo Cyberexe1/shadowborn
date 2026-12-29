@@ -350,7 +350,7 @@ function action(code) {
 }
 window.addEventListener('keydown', (e) => {
   if (home || paused) return
-  if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))
+  if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))
     e.preventDefault()
   if (!e.repeat) action(e.code)
   keys.add(e.code)
