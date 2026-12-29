@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <meta name="theme-color" content="#070d11" />
+    <title>SHADOWBORN — Blacksite 09</title>
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <div id="world"></div>
+    <div id="lens"></div>
+    <div id="home" class="screen">
+      <div id="top">
+        <span class="brand"
+          ><img src="/mark.svg" />UMBRA &nbsp;/&nbsp; FIELD OPERATIONS</span
+        ><span class="mono">09 &nbsp;—&nbsp; NIGHTFALL</span>
+      </div>
+      <div class="splash">
+        <div class="kicker"><i></i> TACTICAL STEALTH &nbsp; / &nbsp; 01</div>
+        <h1>SHADOW<span>BORN</span></h1>
+        <div class="tag">One body. Three shadows. No second chances.</div>
+        <div class="brief">
+          <b>BLACKSITE 09</b>
+          <p>
+            Three civilians are trapped inside a flooded research block. Leave
+            your body behind, scout unseen and bring them home.
+          </p>
+        </div>
+        <div class="row">
+          <button class="primary" id="start">Deploy <span>→</span></button
+          ><button id="guide">Field guide</button>
+        </div>
+      </div>
+      <footer>
+        <span>◈ &nbsp; SECTOR 09 &nbsp; / &nbsp; 02:14</span
+        ><span>HEADPHONES RECOMMENDED</span>
+      </footer>
+    </div>
+    <div id="hud" hidden>
+      <div class="mission">
+        <div class="micro">
+          BLACKSITE 09 &nbsp; / &nbsp; <span id="floor"></span>
+        </div>
+        <strong id="objective"></strong>
+        <div id="rescue"></div>
+      </div>
+      <div class="radar">
+        <canvas id="map" width="380" height="328"></canvas>
+        <div class="micro">
+          N ↑ &nbsp; <span id="mtitle">RADAR</span> &nbsp; [TAB]
+        </div>
+      </div>
+      <div id="watch" hidden>
+        <div>● &nbsp; BODY MONITOR</div>
+        <canvas id="bodyFeed" width="320" height="174"></canvas>
+        <div id="danger"></div>
+      </div>
+      <div id="notice" role="status"></div>
+      <div id="prompt"></div>
+      <div id="bottom">
+        <div id="mode"></div>
+        <div id="charges"></div>
+        <div id="power"></div>
+      </div>
+      <div id="status">
+        <div id="heat"></div>
+        <div id="meter"><div></div></div>
+        <div id="clock"></div>
+      </div>
+      <div id="keys">
+        <b>WASD</b> Move &nbsp; <b>Drag</b> Look &nbsp; <b>Q</b> Shadow &nbsp;
+        <b>F</b> Scan &nbsp; <b>E</b> Use &nbsp; <b>H</b> Guide
+      </div>
+      <div id="touch">
+        <div id="stick"><span></span></div>
+        <div id="pad"></div>
+      </div>
+      <button id="pause" aria-label="Pause">Ⅱ</button>
+    </div>
+    <button id="audio" aria-label="Toggle sound">SOUND OFF</button>
+    <dialog id="panel">
+      <div class="kicker" id="category"></div>
+      <h2></h2>
+      <div id="copy"></div>
+      <div id="choices" class="row"></div>
+    </dialog>
+    <div id="loading">INITIALIZING BLACKSITE…</div>
+    <script type="module" src="/src.js"></script>
+  </body>
+</html>

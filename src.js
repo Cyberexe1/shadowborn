@@ -1,0 +1,583 @@
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/barlow-condensed/latin-500.css'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import './style.css'
+import {
+  Mission,
+  dist,
+  sites,
+  exit,
+  floors,
+  rooms,
+  clear,
+  clamp,
+} from './mission'
+import { View } from './scene'
+const $ = (id) => document.getElementById(id)
+let m = new Mission(),
+  view,
+  home = true,
+  paused = false,
+  yaw = 0,
+  pitch = 0.36,
+  joy = [0, 0],
+  mobileCrouch = false,
+  last = 0,
+  playTime = 0,
+  autoplay = false
+const keys = new Set(),
+  panel = $('panel')
+const marks = document.createElement('canvas')
+marks.style = 'position:fixed;inset:0;pointer-events:none'
+$('world').after(marks)
+function size() {
+  marks.width = innerWidth
+  marks.height = innerHeight
+}
+size()
+window.addEventListener('resize', size)
+const guide = `<b>GOAL</b>   Find one civilian on each of three floors. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
+
+<b>MOVE</b>   WASD or arrows. Drag to look. Space jumps, Shift sprints, Ctrl crouches. A low profile shortens guard vision. Break line of sight behind cover to lose suspicion. At 100% exposure your body is captured.
+
+<b>TRAVEL</b>   Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
+
+<b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Guards cannot see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two relay or intercom uses per trip.
+
+<b>POWERS</b>   R borrows a nearby patrol for 10 seconds, once per mission. X exchanges your body with your shadow and burns every charge. Escorting blocks exchange. B sends the abandoned body forward for two seconds. Esc pauses.
+
+<b>MAP</b>   Green ring = exit. Gold = civilian. Red = guard. Cyan = lift. Violet = memory. Orange = distraction or lights. Your triangle shows your camera direction.`
+function dialog(
+  title,
+  copy,
+  choices,
+  category = 'NIGHTFALL   /   FIELD MANUAL',
+) {
+  paused = true
+  keys.clear()
+  joy = [0, 0]
+  $('category').textContent = category
+  document.querySelector('h2').textContent = title
+  $('copy').innerHTML = copy
+  $('choices').replaceChildren()
+  for (const [i, [text, action]] of choices.entries()) {
+    const b = document.createElement('button')
+    b.textContent = text
+    if (!i) b.className = 'primary'
+    b.onclick = () => {
+      panel.close()
+      paused = false
+      action()
+    }
+    $('choices').append(b)
+  }
+  if (!panel.open) panel.showModal()
+  panel.scrollTop = 0
+}
+panel.oncancel = (e) => {
+  e.preventDefault()
+  if (!m.outcome) {
+    panel.close()
+    paused = false
+  }
+}
+function pause() {
+  dialog(
+    'Mission paused',
+    'Your body and shadow are safe while paused.',
+    [
+      ['Resume', () => {}],
+      ['Field guide', how],
+      [
+        'Sound ' + (autoplay ? 'off' : 'on'),
+        () => {
+          toggleSound()
+          pause()
+        },
+      ],
+      ['Restart', start],
+      ['Title', title],
+    ],
+    'BLACKSITE 09',
+  )
+}
+function how() {
+  dialog('Field guide', guide, [
+    [home ? 'Back' : 'Resume', () => {}],
+    ...(home ? [['Deploy', start]] : []),
+  ])
+}
+$('guide').onclick = how
+$('pause').onclick = pause
+function start() {
+  m = new Mission()
+  yaw = 0
+  pitch = 0.36
+  home = false
+  paused = false
+  playTime = 0
+  mobileCrouch = false
+  keys.clear()
+  joy = [0, 0]
+  $('hud').hidden = false
+  $('home').hidden = true
+  document.body.className = ''
+  m.say('Q to detach • Scout first or move in on foot.', 4)
+  sound(420, 680)
+}
+function title() {
+  home = true
+  paused = false
+  m = new Mission()
+  $('hud').hidden = true
+  $('home').hidden = false
+  document.body.className = ''
+  marks.getContext('2d').clearRect(0, 0, marks.width, marks.height)
+}
+$('start').onclick = start
+let audio, volume
+function toggleSound() {
+  if (!audio) {
+    audio = new AudioContext()
+    volume = audio.createGain()
+    volume.gain.value = 0
+    volume.connect(audio.destination)
+    const noise = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate),
+      data = noise.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    const src = audio.createBufferSource(),
+      filter = audio.createBiquadFilter(),
+      gain = audio.createGain()
+    src.buffer = noise
+    src.loop = true
+    filter.frequency.value = 2100
+    gain.gain.value = 0.065
+    src.connect(filter).connect(gain).connect(volume)
+    src.start()
+  }
+  audio.resume()
+  autoplay = !autoplay
+  volume.gain.setTargetAtTime(autoplay ? 1 : 0, audio.currentTime, 0.08)
+  $('audio').textContent = 'SOUND ' + (autoplay ? 'ON' : 'OFF')
+  sound(260, 540)
+}
+$('audio').onclick = toggleSound
+function sound(a, b) {
+  if (!audio || !autoplay) return
+  const osc = audio.createOscillator(),
+    gain = audio.createGain(),
+    now = audio.currentTime
+  osc.frequency.value = a
+  osc.frequency.exponentialRampToValueAtTime(b, now + 0.25)
+  gain.gain.value = 0.07
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3)
+  osc.connect(gain).connect(volume)
+  osc.start()
+  osc.stop(now + 0.32)
+}
+function time(s) {
+  return [Math.floor(s / 60), Math.floor(s % 60)]
+    .map((x) => String(x).padStart(2, '0'))
+    .join(':')
+}
+function result() {
+  const score =
+    m.safe * 1000 +
+    m.charges * 150 +
+    (m.outcome === 'All signals home' ? 500 : 0)
+  let best = score
+  try {
+    best = Math.max(score, Number(localStorage.shadowbornBest) || 0)
+    localStorage.shadowbornBest = best
+  } catch {}
+  const end =
+    m.outcome === 'Signal lost'
+      ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
+      : m.safe === 3
+        ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
+        : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
+  dialog(
+    m.outcome,
+    end +
+      '\n\n<b>RESCUED</b>   ' +
+      m.safe +
+      ' / 3    •    ' +
+      time(m.time) +
+      '\n<b>SHADOWS USED</b>   ' +
+      (3 - m.charges) +
+      ' / 3\n<b>SCORE</b>   ' +
+      score +
+      '    •    BEST ' +
+      best,
+    [
+      ['Redeploy', start],
+      ['Title', title],
+    ],
+    'MISSION REPORT   /   09',
+  )
+}
+function action(code) {
+  if (home || paused) return
+  switch (code) {
+    case 'Space':
+      if (!m.detached && !m.air) m.air = 0.68
+      break
+    case 'KeyQ':
+      m.toggle()
+      sound(170, 600)
+      break
+    case 'KeyF':
+      m.scan()
+      sound(620, 160)
+      break
+    case 'KeyV':
+      m.memory()
+      break
+    case 'KeyR':
+      m.possess()
+      break
+    case 'KeyX':
+      if (m.detached && !m.swapped && !m.puppet)
+        dialog(
+          'Exchange positions?',
+          'Your body will move here. This consumes every remaining shadow charge.',
+          [
+            ['Exchange', () => m.exchange()],
+            ['Cancel', () => {}],
+          ],
+          'ONE-WAY TRANSFER',
+        )
+      else m.exchange()
+      break
+    case 'KeyB':
+      if (m.detached) {
+        m.command = {
+          x: Math.sin(m.body.yaw),
+          z: Math.cos(m.body.yaw),
+          left: 2,
+        }
+        m.say('Body moving forward • 2 s')
+      } else m.say('Detach to command your body.')
+      break
+    case 'KeyE':
+    case 'KeyC':
+      if (m.interact(code === 'KeyE' ? 1 : -1) === 'extract')
+        dialog(
+          'Leave the site?',
+          m.safe + ' civilian(s) safe. The others will remain inside.',
+          [
+            ['Keep searching', () => {}],
+            [
+              'Leave',
+              () => {
+                m.outcome = 'Partial extraction'
+                result()
+              },
+            ],
+          ],
+          'EXTRACTION',
+        )
+      break
+    case 'Tab':
+      document.body.classList.toggle('large')
+      break
+    case 'Escape':
+    case 'KeyH':
+      pause()
+      break
+    case 'Crouch':
+      mobileCrouch = !mobileCrouch
+      break
+  }
+}
+window.addEventListener('keydown', (e) => {
+  if (home || paused) return
+  if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))
+    e.preventDefault()
+  if (!e.repeat) action(e.code)
+  keys.add(e.code)
+})
+window.addEventListener('keyup', (e) => keys.delete(e.code))
+window.addEventListener('blur', () => {
+  keys.clear()
+  joy = [0, 0]
+  if (!home && !paused) pause()
+})
+document.querySelector('.radar').onclick = () => action('Tab')
+const controls = [
+  ['KeyQ', 'Shadow'],
+  ['KeyE', 'Use / ↑'],
+  ['KeyC', 'Lift ↓'],
+  ['KeyF', 'Scan'],
+  ['KeyV', 'Trace'],
+  ['Crouch', 'Sneak'],
+  ['KeyR', 'Possess'],
+  ['KeyX', 'Swap'],
+  ['KeyB', 'Send'],
+]
+for (const [code, text] of controls) {
+  const el = document.createElement('button')
+  el.textContent = text
+  el.onclick = () => action(code)
+  $('pad').append(el)
+}
+const stick = $('stick')
+function joystick(e) {
+  if (!stick.hasPointerCapture(e.pointerId)) return
+  const r = stick.getBoundingClientRect(),
+    x = (e.clientX - r.left - r.width / 2) / 36,
+    y = (e.clientY - r.top - r.height / 2) / 36,
+    k = Math.max(1, Math.hypot(x, y))
+  joy = [x / k, y / k]
+  stick.firstElementChild.style.transform =
+    'translate(' + joy[0] * 30 + 'px,' + joy[1] * 30 + 'px)'
+}
+stick.onpointerdown = (e) => {
+  stick.setPointerCapture(e.pointerId)
+  joystick(e)
+}
+stick.onpointermove = joystick
+stick.onlostpointercapture = () => {
+  joy = [0, 0]
+  stick.firstElementChild.style.transform = ''
+}
+let drag
+$('world').onpointerdown = (e) => {
+  if (!home && !paused) {
+    drag = [e.clientX, e.clientY]
+    $('world').setPointerCapture(e.pointerId)
+  }
+}
+$('world').onpointermove = (e) => {
+  if (!drag || !$('world').hasPointerCapture(e.pointerId)) return
+  yaw += (e.clientX - drag[0]) * 0.006
+  pitch = clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.12, 0.64)
+  drag = [e.clientX, e.clientY]
+}
+$('world').onlostpointercapture = () => (drag = null)
+function radar(el, p, small) {
+  const c = el.getContext('2d'),
+    w = el.width,
+    h = el.height,
+    k = small ? 11 : 8.3
+  c.fillStyle = '#061117'
+  c.fillRect(0, 0, w, h)
+  c.save()
+  c.translate(w / 2 - (small ? p.x : 0) * k, h / 2 - (small ? p.z : 5) * k)
+  c.scale(k, k)
+  const dot = (a, color, r) => {
+    c.fillStyle = color
+    c.beginPath()
+    c.arc(a.x, a.z, r, 0, 7)
+    c.fill()
+  }
+  for (let i = -20; i < 26; i += 4) {
+    c.fillStyle = '#10242a'
+    c.fillRect(i, -20, 0.08, 50)
+    c.fillRect(-25, i, 50, 0.08)
+  }
+  for (const b of floors[p.f]) {
+    c.fillStyle = b.type === 'wall' ? '#789199' : '#344f5e'
+    c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d)
+  }
+  if (p.f === 0) {
+    dot(exit, '#164732', 2.6)
+    dot(exit, '#91ffc0', 1)
+  }
+  for (const a of sites.filter((a) => a.f === p.f))
+    dot(
+      a,
+      {
+        lift: '#75eaff',
+        memory: '#cb8aff',
+        lights: '#ffa45c',
+        lure: '#ffa45c',
+      }[a.type],
+      0.58,
+    )
+  for (const a of m.guards) {
+    if (a.f !== p.f || (!small && a.tag < m.time && dist(p, a) > 8)) continue
+    c.fillStyle = '#ff534033'
+    c.beginPath()
+    c.moveTo(a.x, a.z)
+    c.arc(
+      a.x,
+      a.z,
+      m.dark[p.f] ? 4 : 8.5,
+      Math.PI / 2 - a.yaw - 0.85,
+      Math.PI / 2 - a.yaw + 0.85,
+    )
+    c.fill()
+    dot(a, a.sees ? '#fff' : '#ff5c59', 0.55)
+  }
+  for (const a of m.civs)
+    if (
+      a.f === p.f &&
+      a.state !== 'safe' &&
+      (a.known || a.state === 'following' || dist(a, p) < 7)
+    )
+      dot(a, a.state === 'waiting' ? '#ffde67' : '#82ffac', 0.67)
+  if (m.detached && m.body.f === p.f) dot(m.body, '#eee', 0.55)
+  c.translate(p.x, p.z)
+  c.rotate(small ? Math.PI - p.yaw : yaw)
+  c.fillStyle = small ? '#fff' : m.detached ? '#d393ff' : '#a5ffdb'
+  c.beginPath()
+  c.moveTo(0, -1.35)
+  c.lineTo(0.85, 1)
+  c.lineTo(0, 0.55)
+  c.lineTo(-0.85, 1)
+  c.fill()
+  c.restore()
+}
+function label(c, p, text, color, y) {
+  const q = view.project(p, y)
+  if (!q) return
+  const [x, yy] = q
+  c.textAlign = 'center'
+  c.font = 'bold 12px "IBM Plex Mono", monospace'
+  const w = c.measureText(text).width
+  c.fillStyle = '#071217dd'
+  c.fillRect(x - w / 2 - 5, yy - 14, w + 10, 20)
+  c.fillStyle = color
+  c.fillText(text, x, yy)
+}
+function hud() {
+  const p = m.actor,
+    f = p.f,
+    d = m.detached,
+    c = marks.getContext('2d')
+  c.clearRect(0, 0, innerWidth, innerHeight)
+  for (const a of m.guards)
+    if (
+      a.f === f &&
+      (a.tag > m.time || a.sees || (d && clear(p, a) && dist(p, a) < 10))
+    )
+      label(
+        c,
+        a,
+        a === m.puppet
+          ? 'CONTROL'
+          : a.sees
+            ? '! DETECTED'
+            : '◇  ' + Math.round(dist(a, p)) + ' m',
+        '#ff7970',
+        2.3,
+      )
+  for (const a of m.civs)
+    if (
+      a.f === f &&
+      a.state === 'waiting' &&
+      (a.known || (clear(a, p) && dist(a, p) < 11))
+    )
+      label(c, a, '◆ ' + a.name.toUpperCase(), '#ffdf74', 2.1)
+  for (const a of sites)
+    if (a.f === f && clear(a, p) && dist(a, p) < 8)
+      label(
+        c,
+        a,
+        a.name.toUpperCase(),
+        a.type === 'lift' ? '#91eeff' : '#e3c6ff',
+        a.type === 'lift' ? 3.25 : 1.98,
+      )
+  if (!f && dist(p, exit) < 18) label(c, exit, 'EXTRACT', '#83ffc0', 0.48)
+  document.body.classList.toggle('shadow', d)
+  $('floor').textContent = '0' + (f + 1) + ' ' + rooms[f].toUpperCase()
+  $('mode').textContent = m.puppet
+    ? 'Possession ' + Math.ceil(m.timer) + 's'
+    : d
+      ? 'Shadow  ' + Math.ceil(m.left) + 's'
+      : m.crouch
+        ? 'Crouching'
+        : 'Physical'
+  $('charges').innerHTML = [0, 1, 2]
+    .map((i) => '<i class="' + (i < m.charges ? 'lit' : '') + '"></i>')
+    .join('')
+  $('power').textContent = d
+    ? m.scans + ' tags · ' + m.uses + ' uses'
+    : m.charges + ' / 3 shadows'
+  $('objective').textContent = m.team.length
+    ? 'Escort to extraction'
+    : m.civs[f].state === 'waiting'
+      ? 'Locate ' + m.civs[f].name
+      : 'Search other floors'
+  $('rescue').textContent = m.safe + '/3 safe • ' + m.team.length + ' following'
+  $('notice').textContent = m.noteTime > 0 ? m.hint : ''
+  $('watch').hidden = !d
+  if (d) {
+    radar($('bodyFeed'), m.body, true)
+    $('danger').textContent =
+      'F' +
+      (m.body.f + 1) +
+      ' • ' +
+      (m.heat > 0
+        ? 'DANGER • Q RECALL'
+        : Math.round(dist(m.body, p)) + ' m away')
+  }
+  $('heat').textContent =
+    m.heat > 0
+      ? 'Exposure ' + Math.ceil(m.heat) + '%'
+      : m.alarm > 0
+        ? 'Searching'
+        : m.dark[f] > 0
+          ? 'Dark ' + Math.ceil(m.dark[f]) + 's'
+          : 'Hidden'
+  $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
+  $('meter').firstElementChild.style.width = m.heat + '%'
+  $('clock').textContent = time(m.time)
+  const target = m.target()
+  $('prompt').textContent = target
+    ? {
+        lift: (f < 2 ? 'E ↑ Up  ' : '') + (f > 0 ? 'C ↓ Down' : '') + ' · Lift',
+        memory: 'V · Read shadow memory',
+        civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
+        lure: 'E · Distract patrols',
+        lights: 'E · Cut lights',
+        exit: m.safe
+          ? 'E · Extract early'
+          : 'Green zone · Bring civilians here',
+      }[target.type]
+    : d && m.left < 6
+      ? 'Recall imminent · Q'
+      : ''
+  $('mtitle').textContent = document.body.classList.contains('large')
+    ? 'TAP TO CLOSE'
+    : 'RADAR'
+  radar($('map'), p, false)
+}
+function loop(ms) {
+  const dt = Math.min(1, (ms - last) / 1000)
+  last = ms
+  if (!paused) {
+    if (!home) {
+      playTime += dt
+      const key = (a, b) => Number(keys.has(a) || keys.has(b))
+      const right =
+          key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + joy[0],
+        forward = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') - joy[1]
+      const dx = Math.cos(yaw) * right + Math.sin(yaw) * forward,
+        dz = Math.sin(yaw) * right - Math.cos(yaw) * forward
+      const steps = Math.ceil(dt * 60)
+      for (let i = 0; i < steps; i++)
+        m.update(
+          dt / steps,
+          dx,
+          dz,
+          keys.has('ShiftLeft'),
+          mobileCrouch || keys.has('ControlLeft'),
+        )
+      if (m.outcome) result()
+    }
+    view.draw(m, ms / 1000, yaw, pitch, home)
+    if (!home) hud()
+  }
+  requestAnimationFrame(loop)
+}
+try {
+  view = new View()
+  $('loading').hidden = true
+  requestAnimationFrame(loop)
+} catch (error) {
+  $('loading').textContent =
+    '3D rendering unavailable. Enable WebGL 2 and reload.'
+  console.error(error)
+}
