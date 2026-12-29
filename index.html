@@ -20,15 +20,21 @@
         ><span class="mono">09 &nbsp;—&nbsp; NIGHTFALL</span>
       </div>
       <div class="splash">
-        <div class="kicker"><i></i> TACTICAL STEALTH &nbsp; / &nbsp; 01</div>
+        <div class="kicker">
+          <i></i> TACTICAL STEALTH &nbsp; / &nbsp; CAMPAIGN
+        </div>
         <h1>SHADOW<span>BORN</span></h1>
         <div class="tag">One body. Three shadows. No second chances.</div>
         <div class="brief">
-          <b>BLACKSITE 09</b>
+          <div id="missions">
+            <button id="first">01 / Nightfall</button
+            ><button id="second">02 / Lockdown</button>
+          </div>
           <p>
             Three civilians are trapped inside a flooded research block. Leave
             your body behind, scout unseen and bring them home.
           </p>
+          <div id="record"></div>
         </div>
         <div class="row">
           <button class="primary" id="start">Deploy <span>→</span></button
@@ -43,7 +49,8 @@
     <div id="hud" hidden>
       <div class="mission">
         <div class="micro">
-          BLACKSITE 09 &nbsp; / &nbsp; <span id="floor"></span>
+          <span id="op">BLACKSITE 09</span> &nbsp; / &nbsp;
+          <span id="floor"></span>
         </div>
         <strong id="objective"></strong>
         <div id="rescue"></div>

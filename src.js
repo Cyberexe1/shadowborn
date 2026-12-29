@@ -38,6 +38,8 @@ size()
 window.addEventListener('resize', size)
 const guide = `<b>GOAL</b>   Find one civilian on each of three floors. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
+<b>LOCKDOWN</b>   You have four minutes. Use V as a shadow at each violet terminal to disable that floor’s tracker. E in person costs 20 seconds instead. Red beams expose your body. Jump over them or cut power.
+
 <b>MOVE</b>   WASD or arrows. Drag to look. Space jumps, Shift sprints, Ctrl crouches. A low profile shortens guard vision. Break line of sight behind cover to lose suspicion. At 100% exposure your body is captured.
 
 <b>TRAVEL</b>   Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
@@ -109,8 +111,41 @@ function how() {
 }
 $('guide').onclick = how
 $('pause').onclick = pause
+const initialBrief = document.querySelector('.brief p').textContent
+let selected = false
+const scoreKey = () => (selected ? 'shadowbornLockdownBest' : 'shadowbornBest')
+function select(second) {
+  selected = second
+  m = new Mission(second)
+  $('first').setAttribute('aria-pressed', String(!second))
+  $('second').setAttribute('aria-pressed', String(second))
+  $('op').textContent = second ? 'Lockdown' : 'Blacksite 09'
+  document.querySelector('.mono').textContent = second
+    ? '09 — LOCKDOWN'
+    : '09 — NIGHTFALL'
+  document.querySelector('.brief p').textContent = second
+    ? 'Four minutes until lockdown. Decode each violet terminal as a shadow or spend 20 seconds on a manual override. Avoid the red sweeps.'
+    : initialBrief
+  $('record').textContent = ''
+  try {
+    localStorage.shadowbornSelected = second ? '2' : '1'
+    const best = Number(localStorage[scoreKey()]) || 0
+    $('record').textContent =
+      (localStorage[scoreKey() + 'Clear'] ? '✓ ALL RESCUED' : 'BEST RESCUE') +
+      '  /  ' +
+      (Number(localStorage[scoreKey() + 'Saved']) || 0) +
+      ' OF 3   •   BEST ' +
+      best
+  } catch {}
+}
+$('first').onclick = () => select(false)
+$('second').onclick = () => select(true)
+try {
+  selected = localStorage.shadowbornSelected === '2'
+} catch {}
+select(selected)
 function start() {
-  m = new Mission()
+  m = new Mission(selected)
   yaw = 0
   pitch = 0.36
   home = false
@@ -122,13 +157,18 @@ function start() {
   $('hud').hidden = false
   $('home').hidden = true
   document.body.className = ''
-  m.say('Q to detach • Scout first or move in on foot.', 4)
+  m.say(
+    selected
+      ? 'V at violet terminal • E in person costs 20s'
+      : 'Q to detach • Scout first or move in on foot.',
+    4,
+  )
   sound(420, 680)
 }
 function title() {
   home = true
   paused = false
-  m = new Mission()
+  select(selected)
   $('hud').hidden = true
   $('home').hidden = false
   document.body.className = ''
@@ -187,15 +227,22 @@ function result() {
     (m.outcome === 'All signals home' ? 500 : 0)
   let best = score
   try {
-    best = Math.max(score, Number(localStorage.shadowbornBest) || 0)
-    localStorage.shadowbornBest = best
+    best = Math.max(score, Number(localStorage[scoreKey()]) || 0)
+    localStorage[scoreKey()] = best
+    localStorage[scoreKey() + 'Saved'] = Math.max(
+      m.safe,
+      Number(localStorage[scoreKey() + 'Saved']) || 0,
+    )
+    if (m.safe === 3) localStorage[scoreKey() + 'Clear'] = '1'
   } catch {}
   const end =
-    m.outcome === 'Signal lost'
-      ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
-      : m.safe === 3
-        ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
-        : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
+    m.outcome === 'Lockdown'
+      ? 'The gates sealed. Decode terminals in shadow form to preserve time.'
+      : m.outcome === 'Signal lost'
+        ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
+        : m.safe === 3
+          ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
+          : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
   dialog(
     m.outcome,
     end +
@@ -210,10 +257,21 @@ function result() {
       '    •    BEST ' +
       best,
     [
+      ...(!selected && m.safe === 3
+        ? [
+            [
+              'Next · Lockdown',
+              () => {
+                select(true)
+                start()
+              },
+            ],
+          ]
+        : []),
       ['Redeploy', start],
       ['Title', title],
     ],
-    'MISSION REPORT   /   09',
+    selected ? '02   /   LOCKDOWN' : '01   /   NIGHTFALL',
   )
 }
 function action(code) {
@@ -380,6 +438,10 @@ function radar(el, p, small) {
     c.fillStyle = b.type === 'wall' ? '#789199' : '#344f5e'
     c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d)
   }
+  if (m.lockdown && !m.dark[p.f]) {
+    c.fillStyle = '#ff5432'
+    c.fillRect(-4.8, m.sweep - 0.14, 9.6, 0.28)
+  }
   if (p.f === 0) {
     dot(exit, '#164732', 2.6)
     dot(exit, '#91ffc0', 1)
@@ -403,7 +465,7 @@ function radar(el, p, small) {
     c.arc(
       a.x,
       a.z,
-      m.dark[p.f] ? 4 : 8.5,
+      m.dark[p.f] ? (m.lockdown ? 2.4 : 4) : 8.5,
       Math.PI / 2 - a.yaw - 0.85,
       Math.PI / 2 - a.yaw + 0.85,
     )
@@ -495,11 +557,13 @@ function hud() {
   $('power').textContent = d
     ? m.scans + ' tags · ' + m.uses + ' uses'
     : m.charges + ' / 3 shadows'
-  $('objective').textContent = m.team.length
-    ? 'Escort to extraction'
-    : m.civs[f].state === 'waiting'
-      ? 'Locate ' + m.civs[f].name
-      : 'Search other floors'
+  $('objective').textContent = !m.unlocked[f]
+    ? 'Decode violet terminal'
+    : m.team.length
+      ? 'Escort to extraction'
+      : m.civs[f].state === 'waiting'
+        ? 'Locate ' + m.civs[f].name
+        : 'Search other floors'
   $('rescue').textContent = m.safe + '/3 safe • ' + m.team.length + ' following'
   $('notice').textContent = m.noteTime > 0 ? m.hint : ''
   $('watch').hidden = !d
@@ -523,12 +587,21 @@ function hud() {
           : 'Hidden'
   $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
   $('meter').firstElementChild.style.width = m.heat + '%'
-  $('clock').textContent = time(m.time)
+  $('clock').textContent = selected
+    ? 'LOCK ' + time(Math.ceil(m.remaining))
+    : time(m.time)
+  $('clock').classList.toggle('urgent', selected && m.remaining < 60)
   const target = m.target()
   $('prompt').textContent = target
     ? {
         lift: (f < 2 ? 'E ↑ Up  ' : '') + (f > 0 ? 'C ↓ Down' : '') + ' · Lift',
-        memory: 'V · Read shadow memory',
+        memory: selected
+          ? m.unlocked[f]
+            ? 'Tracker offline'
+            : d
+              ? 'V · Decode tracker'
+              : 'E · Override −20s or Q then V'
+          : 'V · Read shadow memory',
         civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
         lure: 'E · Distract patrols',
         lights: 'E · Cut lights',

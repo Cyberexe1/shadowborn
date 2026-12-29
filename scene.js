@@ -259,6 +259,17 @@ export class View {
     this.scene.add(this.torch)
     this.light = new T.PointLight(0xff7440, 58, 12)
     this.scene.add(this.light)
+    this.beam = new T.Group()
+    this.scene.add(this.beam)
+    part(this.beam, '!#ff3529', 0, 0.47, 0, 9.6, 0.05, 0.05)
+    part(this.beam, '!#ff6b38', 0, 0.04, 0, 9.6, 0.02, 0.085)
+    const glow = new T.MeshBasicMaterial({
+      color: 0xff4028,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+    })
+    part(this.beam, glow, 0, 0.28, 0, 9.6, 0.55, 0.12)
     const texture = groundTexture()
     this.levels = floors.map((walls, f) => {
       const g = new T.Group()
@@ -535,7 +546,11 @@ export class View {
     this.torch.position.set(p.x, 2.85, p.z + 1)
     this.torch.color.set(s ? 0xbd86ff : 0xb3fff3)
     this.moon.intensity = s ? 1.15 : m.dark[f] > 0 ? 0.33 : 2.1
-    this.scene.fog.color.set(s ? '#463462' : '#193341')
+    this.scene.fog.color.set(s ? '#463462' : m.lockdown ? '#592731' : '#193341')
+    this.scene.background.set(m.lockdown ? '#48202b' : '#142633')
+    this.moon.color.set(m.lockdown ? 0xff8866 : 0x9ed7ff)
+    this.beam.visible = m.lockdown && !m.dark[f]
+    this.beam.position.z = m.sweep
     this.human.root.visible = m.body.f === f
     this.human.pose(m.body, t, (!s && m.walking) || !!m.command, s || m.crouch)
     this.spirit.root.visible = s && !m.puppet

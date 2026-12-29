@@ -31,4 +31,12 @@ npm run dev
 
 Run `npm run build` for the static production build in `dist/`. Run `npm run preview` to serve that build locally.
 
-The mission simulation and automated tests run independently of the renderer. The game generates the environment and character models in code. Audio effects are opt-in. Mission progress lasts for the current run.
+The mission simulation and automated tests run independently of the renderer. The game generates the environment and character models in code. Audio effects are opt-in. The browser stores the last selected operation, best score, highest rescue count and completion per mission. Active runs reset on refresh.
+
+## Campaign
+
+Choose either mission on the title screen. Completing Nightfall with three rescues gives you a direct route to Lockdown.
+
+**01 / Nightfall** — Explore Blacksite 09 at your own pace. Learn the patrols and bring everyone home.
+
+**02 / Lockdown** — Return to the site under emergency lighting. Four minutes remain before the gates close. New patrol routes and three different survivors change the rescue order. On each floor, take your shadow to the violet terminal near the central entrance and press V to disable the survivor’s tracker. You can also press E there in person for a 20-second penalty. Each terminal marks that floor’s survivor on radar. A red beam sweeps the central passage and raises exposure even when your body is unattended. Cut the light relay before crossing to suspend it for 25 seconds.

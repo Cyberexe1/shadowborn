@@ -586,3 +586,53 @@ h2 {
     bottom: 33%;
   }
 }
+#missions {
+  display: flex;
+  gap: 10px;
+}
+#missions button {
+  font-size: 16px;
+  padding: 7px 12px;
+  color: #cce0e0;
+  background: #09161ddd;
+}
+#missions button[aria-pressed='true'] {
+  color: #a7f1d9;
+  border-color: currentColor;
+}
+#missions #second[aria-pressed='true'],
+.urgent {
+  color: #ff997c;
+}
+#record {
+  font: 11px 'IBM Plex Mono';
+  color: #a7f1d9;
+  margin-top: 9px;
+}
+@media (max-width: 600px) {
+  .splash {
+    margin-top: 8vh;
+  }
+  #missions button {
+    font-size: 14px;
+    padding: 5px;
+  }
+}
+@media (max-height: 500px) {
+  #record,
+  .tag {
+    display: none;
+  }
+  .screen {
+    padding: 2vh 4vw;
+  }
+  .splash {
+    margin-top: 0;
+  }
+  #missions button {
+    padding: 3px 8px;
+  }
+  .brief p {
+    margin-top: 3px;
+  }
+}

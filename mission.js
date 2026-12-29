@@ -101,7 +101,10 @@ export const notes = [
   'Archive log • “Noor is behind the northeast partition.”',
 ]
 export class Mission {
-  constructor() {
+  constructor(lockdown = false) {
+    this.lockdown = lockdown
+    this.deadline = 240
+    this.unlocked = [!lockdown, !lockdown, !lockdown]
     this.air = 0
     this.body = spawn()
     this.body.yaw = Math.PI
@@ -114,7 +117,23 @@ export class Mission {
         known: false,
       }),
     )
-    this.guards = routes.map(([x, z, a, b], i) => ({
+    if (lockdown) {
+      this.civs = [point(10, 8), point(-14, -8, 1), point(-10, 8, 2)].map(
+        (p, i) => ({
+          ...p,
+          name: ['Ira', 'Kabir', 'Zoya'][i],
+          state: 'waiting',
+          known: false,
+        }),
+      )
+    }
+    const patrols = lockdown
+      ? routes
+          .with(3, [-13, 6, -7, 6])
+          .with(5, [9, -5, 14, -5])
+          .with(6, [-12, -6, -8, -6])
+      : routes
+    this.guards = patrols.map(([x, z, a, b], i) => ({
       ...point(x, z, Math.floor(i / 3)),
       path: [point(x, z, Math.floor(i / 3)), point(a, b, Math.floor(i / 3))],
       to: 1,
@@ -146,6 +165,26 @@ export class Mission {
     this.walking = false
     this.lures = [null, null, null]
     this.ping = 0
+  }
+  get sweep() {
+    return 5.7 + 2.7 * Math.sin(this.time * 0.95)
+  }
+  get remaining() {
+    return Math.max(0, this.deadline - this.time)
+  }
+  unlock(manual) {
+    const f = this.player.f
+    if (!this.unlocked[f] && manual) this.deadline -= 20
+    this.unlocked[f] = true
+    this.civs[f].known = true
+    this.say(
+      (manual ? 'Override −20s' : 'Memory decoded') +
+        ' • ' +
+        this.civs[f].name +
+        ' marked on radar',
+      5,
+    )
+    if (this.remaining <= 0) this.outcome = 'Lockdown'
   }
   get detached() {
     return this.player !== this.body
@@ -274,7 +313,8 @@ export class Mission {
     if (!sites.some((o) => o.type === 'memory' && dist(o, p) < 3))
       return this.say('Find a violet memory trace near the central entrance.')
     this.civs[p.f].known = true
-    this.say(notes[p.f], 6)
+    if (this.lockdown) this.unlock(false)
+    else this.say(notes[p.f], 6)
     this.ping = 3
   }
   interact(direction = 1) {
@@ -297,9 +337,16 @@ export class Mission {
       this.say('0' + (next + 1) + ' • ' + rooms[next])
       return
     }
-    if (t.type === 'memory') return this.memory()
+    if (t.type === 'memory') {
+      if (this.lockdown && !this.detached) return this.unlock(true)
+      return this.memory()
+    }
     if (t.type === 'civilian') {
       t.ref.known = true
+      if (!this.unlocked[p.f])
+        return this.say(
+          'Tracker active • Decode the violet terminal on this floor.',
+        )
       if (this.detached)
         return this.say('Located ' + t.name + '. Return in person to escort.')
       t.ref.state = 'following'
@@ -329,6 +376,10 @@ export class Mission {
   update(dt, dx, dz, fast, crouch) {
     if (this.outcome) return
     this.time += dt
+    if (this.lockdown && this.remaining <= 0) {
+      this.outcome = 'Lockdown'
+      return
+    }
     this.noteTime -= dt
     this.ping -= dt
     this.alarm -= dt
@@ -389,7 +440,14 @@ export class Mission {
         if (this.safe === 3) this.outcome = 'All signals home'
       }
     }
-    let exposure = 0
+    const hit =
+      this.lockdown &&
+      !this.dark[b.f] &&
+      Math.abs(b.x) < 4.8 &&
+      Math.abs(b.z - this.sweep) < 0.42 &&
+      b.y < 0.55
+    let exposure = hit ? 50 : 0
+    if (hit) this.alarm = 4
     for (const g of this.guards) {
       g.freeze -= dt
       if (g === this.puppet || g.freeze > 0) {
@@ -398,7 +456,9 @@ export class Mission {
       }
       const d = dist(b, g),
         angle = Math.atan2(b.x - g.x, b.z - g.z)
-      const range = (this.dark[g.f] ? 4 : 8.5) * (this.crouch ? 0.62 : 1)
+      const range =
+        (this.dark[g.f] ? (this.lockdown ? 2.4 : 4) : 8.5) *
+        (this.crouch ? 0.62 : 1)
       g.sees =
         d < range && (d < 1.15 || Math.cos(angle - g.yaw) > 0.65) && clear(g, b)
       if (g.sees) {
