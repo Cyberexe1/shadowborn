@@ -10,6 +10,7 @@ You have three detachments per mission. Each lasts 30 seconds and ends immediate
 | --- | --- |
 | WASD or arrows, drag | Move and rotate camera |
 | Shift, Ctrl, Space | Sprint, sneak, jump |
+| K or Knife | Perform a lethal takedown when the gold prompt appears behind a guard |
 | Q, F, V | Detach or recall, scan, read a violet memory |
 | E, C | Interact or take lift up, take lift down |
 | R | Enter a violet cast shadow and possess its guard once for up to ten seconds |
@@ -52,3 +53,7 @@ In all three missions, detach with Q and walk into the silhouette cast by a patr
 [04 / Dead Air](https://shadowborn-seven.vercel.app/?mission=4) revisits Lantern Row with a three-minute evacuation window. Enter a patrol shadow and press R to copy the rescue codes. If you miss your chance, use the street relay in person for a 45-second penalty. The orange circle marks the surveillance drone. It detects an unattended body too. Cut power to disable surveillance on your current level for 25 seconds.
 
 The campaign hub lets you choose any of four missions. Copy link shares the selected operation. Service record tracks best scores, highest rescue counts and fastest full clears in this browser. The total sums the best rescue count for each mission. Times are recorded from this update onward.
+
+### Knife takedowns
+
+Your character carries a knife in human form. Sneak behind a guard or hunter and use K or the Knife button when the gold prompt appears. The game checks the guard’s facing direction, distance, level and intervening cover. Defeated guards remain down for that run and no longer appear on radar or provide shadows for possession. The mission report counts takedowns. Civilians cannot be targeted.

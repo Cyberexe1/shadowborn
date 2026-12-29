@@ -360,3 +360,63 @@ test('Dead Air rescue using a stolen guard code', () => {
   go(0, 21)
   assert.equal(m.safe, 3)
 })
+
+test('knife requires a clear rear approach in human form', () => {
+  const m = new Mission()
+  const guard = m.guards[0]
+  m.guards = [guard]
+  Object.assign(guard, point(0, 15), { yaw: 0 })
+  for (const [x, z] of [
+    [0, 16],
+    [1, 15],
+    [0, 13],
+  ]) {
+    Object.assign(m.body, point(x, z))
+    assert.equal(m.takedown(), false)
+  }
+  Object.assign(m.body, point(0, 13.8))
+  m.toggle()
+  assert.equal(m.takedown(), false)
+  m.toggle()
+  m.air = 0.4
+  assert.equal(m.takedown(), false)
+  m.air = 0
+  assert.equal(m.knifeTarget(), guard)
+  assert.equal(m.takedown(), true)
+  assert.equal(m.takedown(), false)
+  assert.equal(guard.dead, true)
+  assert.equal(
+    m.civs.every((c) => c.state === 'waiting'),
+    true,
+  )
+  wait(m, 3)
+  assert.equal(guard.z, 15)
+  assert.equal(m.heat, 0)
+  m.toggle()
+  Object.assign(m.player, point(0, 15))
+  m.scan()
+  assert.equal(m.scans, 5)
+  m.possess()
+  assert.equal(m.puppet, null)
+})
+test('walls, floors and civilians block invalid knife targets', () => {
+  const m = new Mission()
+  m.guards = [{ ...point(5.6, 1), yaw: Math.PI / 2 }]
+  Object.assign(m.body, point(4.4, 1))
+  assert.equal(m.takedown(), false)
+  Object.assign(m.body, point(5.6, 1, 1))
+  assert.equal(m.takedown(), false)
+  m.guards = []
+  Object.assign(m.body, point(-14, -9))
+  assert.equal(m.takedown(), false)
+  assert.equal(m.civs[0].state, 'waiting')
+})
+test('each operation supports a stealth takedown and a fresh restart', () => {
+  for (const id of [false, true, 'city', 'air']) {
+    const m = new Mission(id),
+      g = m.guards[0]
+    Object.assign(m.body, point(g.x, g.z + 1.2, g.f))
+    assert.equal(m.takedown(), true)
+    assert.ok(!new Mission(id).guards[0].dead)
+  }
+})

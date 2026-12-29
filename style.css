@@ -895,3 +895,10 @@ h2 {
     padding-right: 82px;
   }
 }
+#prompt.ready,
+#pad .ready {
+  background: #ffe5ae;
+  color: #211812;
+  box-shadow: 0 0 18px #ffa56044;
+  border-color: #ffe5ae;
+}

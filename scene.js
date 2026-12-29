@@ -72,7 +72,7 @@ function batch(root) {
     o.updateMatrix()
     const geo = o.geometry.clone().applyMatrix4(o.matrix)
     let material = o.material
-    if (material.isMeshStandardMaterial) {
+    if (material.isMeshStandardMaterial && !material.vertexColors) {
       const count = geo.attributes.position.count,
         colors = new Float32Array(count * 3)
       for (let i = 0; i < count; i++) material.color.toArray(colors, 3 * i)
@@ -120,7 +120,7 @@ function profile(parent, color, rows) {
   const pos = [],
     uv = [],
     index = [],
-    n = 14
+    n = parent.position.y === 1.5 ? 32 : 18
   rows.forEach(([y, w, d, z = 0], i) => {
     for (let j = 0; j < n; j++) {
       const a = (j * 2 * pi) / n
@@ -153,14 +153,14 @@ function human(type, id = 0) {
       ? '#463d39'
       : civil
         ? ['#c48035', '#448592', '#a8584a', '#47745d'][id % 4]
-        : '#183745'
+        : '#172d38'
   const trim = shadow
     ? '#5b3095'
     : guard
       ? '#272e33'
       : civil
         ? '#493842'
-        : '#294f5d'
+        : '#344958'
   const pants = shadow ? '#24133e' : civil ? '#344153' : '#1b2630'
   const leather = shadow ? '#1c1032' : '#191c22',
     hair = shadow ? '#1c1032' : id % 3 === 1 ? '#49291f' : '#211b20'
@@ -182,53 +182,174 @@ function human(type, id = 0) {
     [1.47, 0.067, 0.076],
   ])
   oval(body, skin, 0, 1.485, 0, 0.148, 0.195, 0.156)
-  profile(body, skin, [
-    [1.52, 0.036, 0.047, 0.052],
-    [1.546, 0.076, 0.076, 0.03],
-    [1.61, 0.106, 0.105, 0.012],
-    [1.69, 0.106, 0.115],
-    [1.753, 0.078, 0.086],
-    [1.78, 0, 0],
+  // A separate head pivot keeps the gaze independent of the shoulders.
+  const head = new T.Group()
+  body.add(head)
+  head.position.y = 1.5
+  const face = (c, x, y, z, w, h, d) => oval(head, c, x, y, z, w, h, d)
+  const faceMesh = profile(head, clothMaterial, [
+    [0.017, 0.028, 0.036, 0.059],
+    [0.026, 0.05, 0.061, 0.04],
+    [0.046, 0.074, 0.083, 0.018],
+    [0.061, 0.081, 0.09, 0.012],
+    [0.077, 0.087, 0.095, 0.008],
+    [0.09, 0.09, 0.098, 0.006],
+    [0.106, 0.096, 0.101, 0.006],
+    [0.123, 0.098, 0.099, 0.004],
+    [0.144, 0.095, 0.096, 0.003],
+    [0.157, 0.095, 0.104, 0.001],
+    [0.184, 0.094, 0.104, -0.003],
+    [0.211, 0.085, 0.097, -0.01],
+    [0.24, 0.057, 0.07, -0.015],
+    [0.25, 0.001, 0.002, -0.01],
   ])
-  oval(body, skin, 0, 1.616, 0.115, 0.036, 0.061, 0.044)
-  oval(body, shadow ? hair : '#713e35', 0, 1.573, 0.106, 0.063, 0.011, 0.01)
-  oval(body, hair, 0, 1.702, -0.03, 0.238, 0.213, 0.228)
-  for (let i = -3; i <= 3; i++) {
-    const lock = oval(
-      body,
-      hair,
-      i * 0.028,
-      1.76 - 0.003 * i * i,
-      0.042,
-      0.064,
-      0.091,
-      0.154,
+  // Sculpt the brow, cheeks and jaw, then blend the skin into the beard.
+  const geom = faceMesh.geometry,
+    positions = geom.attributes.position,
+    shades = []
+  const complexion = new T.Color(skin),
+    stubble = new T.Color('#352926')
+  for (let i = 0; i < positions.count; i++) {
+    const x = Math.abs(positions.getX(i)),
+      y = positions.getY(i),
+      z = positions.getZ(i)
+    const cheek = Math.exp(-Math.pow((x - 0.054) / 0.025, 2))
+    const socket = Math.exp(
+      -Math.pow((y - 0.139) / 0.013, 2) - Math.pow((x - 0.04) / 0.024, 2),
     )
-    lock.rotation.z = -0.52
-    lock.rotation.x = -0.33 + i * 0.06
+    if (z > 0)
+      positions.setZ(
+        i,
+        z +
+          0.007 * cheek * Math.exp(-Math.pow((y - 0.108) / 0.018, 2)) -
+          0.003 * socket,
+      )
+    const shadowing =
+      hero || (guard && id % 2)
+        ? T.MathUtils.smoothstep(0.057 + x * 0.63 - y, 0, 0.043)
+        : 0
+    const shade = complexion
+      .clone()
+      .lerp(stubble, shadowing * 0.93)
+      .multiplyScalar(1 - 0.33 * socket)
+    shades.push(shade.r, shade.g, shade.b)
   }
-  if (civil && id % 2 === 0)
-    oval(body, hair, 0, 1.607, -0.103, 0.217, 0.293, 0.122)
-  if (guard) {
-    oval(body, trim, 0, 1.757, 0, 0.26, 0.133, 0.28)
-    oval(body, leather, 0, 1.711, 0.107, 0.238, 0.026, 0.161)
-    part(body, accent, 0, 1.743, 0.137, 0.068, 0.017, 0.009)
-  }
+  geom.setAttribute('color', new T.Float32BufferAttribute(shades, 3))
+  geom.computeVertexNormals()
+  if (hero || (guard && id % 2))
+    for (const s of [-1, 1])
+      face('#51362d', s * 0.016, 0.07, 0.106, 0.034, 0.009, 0.007).rotation.z =
+        -s * 0.2
+  face(shadow ? hair : '#7c4538', 0, 0.059, 0.104, 0.061, 0.007, 0.009)
+  face(shadow ? hair : '#a06250', 0, 0.053, 0.104, 0.044, 0.007, 0.008)
+  profile(head, skin, [
+    [0.078, 0.01, 0.009, 0.112],
+    [0.087, 0.016, 0.019, 0.112],
+    [0.096, 0.013, 0.019, 0.111],
+    [0.131, 0.009, 0.012, 0.101],
+    [0.153, 0.01, 0.008, 0.098],
+  ])
   for (const s of [-1, 1]) {
-    oval(body, skin, s * 0.104, 1.613, -0.005, 0.035, 0.065, 0.044)
-    oval(
-      body,
-      shadow ? accent : '#efe2cc',
-      s * 0.044,
-      1.644,
-      0.108,
-      0.042,
-      0.014,
+    face(skin, s * 0.095, 0.102, -0.006, 0.026, 0.063, 0.039)
+    face(
+      shadow ? hair : '#884d3d',
+      s * 0.103,
+      0.104,
+      0.006,
+      0.012,
+      0.035,
+      0.021,
+    )
+    face(skin, s * 0.014, 0.086, 0.113, 0.019, 0.012, 0.016)
+    face(hair, s * 0.012, 0.082, 0.12, 0.009, 0.004, 0.006)
+    face(
+      shadow ? accent : '#d6c3ae',
+      s * 0.037,
+      0.131,
+      0.095,
+      0.033,
+      0.011,
       0.009,
     )
-    if (!shadow) oval(body, hair, s * 0.044, 1.644, 0.113, 0.014, 0.015, 0.007)
-    oval(body, hair, s * 0.044, 1.663, 0.108, 0.057, 0.012, 0.012).rotation.z =
-      0.13 * s
+    if (!shadow) {
+      face('#39271e', s * 0.036, 0.131, 0.1, 0.011, 0.011, 0.004)
+      face('!#e8d5c3', s * 0.034, 0.133, 0.102, 0.002, 0.002, 0.002)
+    }
+    face(hair, s * 0.038, 0.137, 0.095, 0.036, 0.003, 0.008).rotation.z =
+      0.052 * s
+    face(hair, s * 0.038, 0.149, 0.096, 0.049, 0.009, 0.012).rotation.z =
+      0.145 * s
+    face(hair, s * 0.09, 0.157, 0.024, 0.018, 0.087, 0.05).rotation.x = 0.22
+  }
+  face(hair, 0, 0.167, -0.047, 0.207, 0.195, 0.166)
+  face(hair, 0, 0.218, -0.006, 0.203, 0.108, 0.225)
+  // Layered locks follow a side part.
+  for (let i = -12; i <= 12; i++) {
+    const q = i / 12
+    const lock = face(
+      i % 3 === 0 && !shadow ? '#302427' : hair,
+      q * 0.086,
+      0.231 - 0.034 * q * q + 0.005 * Math.sin(i * 1.9),
+      0.041 - 0.012 * q * q,
+      0.029,
+      0.069,
+      0.14,
+    )
+    lock.rotation.z = -0.63 + q * 0.17 + 0.18 * Math.sin(i * 2.77)
+    lock.rotation.x = 0.24 + 0.11 * q
+  }
+  if (civil && id % 2 === 0) {
+    face(hair, 0, 0.084, -0.095, 0.195, 0.24, 0.114)
+    face(hair, 0, 0.175, -0.145, 0.123, 0.113, 0.116)
+  }
+  if (guard) {
+    face(trim, 0, 0.218, 0, 0.23, 0.117, 0.253)
+    face(leather, 0, 0.177, 0.107, 0.202, 0.02, 0.15)
+    part(head, accent, 0, 0.208, 0.126, 0.063, 0.012, 0.009)
+  }
+  batch(head)
+  if (hero || shadow) {
+    // Zipper, stitched shoulder panels, utility belt and a folded neck wrap.
+    part(body, leather, 0, 1.22, 0.133, 0.022, 0.403, 0.021)
+    part(body, '#9daab3', 0, 1.228, 0.146, 0.006, 0.388, 0.006)
+    part(body, '#929e9d', 0, 1.364, 0.154, 0.014, 0.037, 0.012)
+    for (const s of [-1, 1]) {
+      const x = 0.092 * s
+      part(body, trim, x, 1.245, 0.128, 0.127, 0.119, 0.032).rotation.y =
+        s * 0.22
+      part(body, leather, x, 1.294, 0.148, 0.124, 0.018, 0.014).rotation.y =
+        s * 0.22
+      part(body, '#748187', s * 0.12, 1.294, 0.15, 0.019, 0.02, 0.008)
+      for (let j = 0; j < 3; j++)
+        part(body, trim, s * 0.11, 1.135 - j * 0.034, -0.116, 0.12, 0.015, 0.02)
+      part(
+        body,
+        leather,
+        s * 0.136,
+        1.38,
+        -0.127,
+        0.052,
+        0.151,
+        0.038,
+      ).rotation.z = -s * 0.32
+    }
+    part(body, '#6c8188', 0, 1.01, 0.148, 0.103, 0.054, 0.023)
+    part(body, leather, 0, 1.01, 0.163, 0.073, 0.028, 0.009)
+    for (let j = 0; j < 3; j++) {
+      const fold = oval(
+        body,
+        j === 1 ? coat : trim,
+        0,
+        1.438 + j * 0.024,
+        -0.005,
+        0.33 - j * 0.03,
+        0.078,
+        0.31 - j * 0.009,
+      )
+      fold.rotation.z = (j - 1) * 0.115
+    }
+  }
+  for (const s of [-1, 1]) {
     if (!civil) {
       for (const v of [-1, 1])
         part(
@@ -264,8 +385,8 @@ function human(type, id = 0) {
         0.011,
       ).rotation.z = s * -0.72
     profile(body, coat, [
-      [0.655, 0.249, 0.185, -0.056],
-      [0.864, 0.214, 0.159, -0.024],
+      [0.81, 0.213, 0.162, -0.056],
+      [0.89, 0.206, 0.159, -0.024],
       [0.99, 0.188, 0.14],
     ])
     part(body, accent, 0, 1.455, 0.151, 0.101, 0.014, 0.012)
@@ -283,7 +404,7 @@ function human(type, id = 0) {
       lower = new T.Group()
     body.add(upper)
     upper.add(lower)
-    upper.position.set(s * (leg ? 0.096 : 0.224), leg ? 0.927 : 1.374, 0)
+    upper.position.set(s * (leg ? 0.096 : 0.219), leg ? 0.927 : 1.374, 0)
     lower.position.y = leg ? -0.427 : -0.318
     const cloth = leg ? pants : coat
     oval(upper, cloth, 0, 0, 0, leg ? 0.188 : 0.15, 0.157, leg ? 0.209 : 0.17)
@@ -339,6 +460,64 @@ function human(type, id = 0) {
         0.052,
       )
     }
+    if (!civil) {
+      if (leg) {
+        part(upper, leather, s * 0.087, -0.19, 0, 0.047, 0.159, 0.159)
+        part(upper, trim, s * 0.095, -0.141, 0, 0.053, 0.046, 0.171)
+        oval(lower, leather, 0, -0.018, 0.066, 0.126, 0.178, 0.059)
+        oval(lower, trim, 0, -0.018, 0.089, 0.099, 0.126, 0.03)
+        for (const y of [-0.135, -0.254])
+          part(lower, leather, 0, y, 0, 0.163, 0.023, 0.173, cyl)
+        for (let j = 0; j < 4; j++)
+          part(
+            lower,
+            '#515256',
+            0,
+            -0.352 - j * 0.019,
+            0.071 + 0.011 * j,
+            0.105,
+            0.008,
+            0.013,
+          )
+      } else {
+        part(lower, leather, 0, -0.212, 0, 0.116, 0.065, 0.123, cyl)
+        part(lower, trim, 0, -0.13, 0.038, 0.092, 0.081, 0.044)
+        oval(upper, trim, 0, -0.019, 0, 0.171, 0.185, 0.198)
+        for (let j = 0; j < 4; j++)
+          oval(
+            lower,
+            leather,
+            s * 0.023,
+            -0.286 - j * 0.018,
+            0.042,
+            0.052,
+            0.022,
+            0.063,
+          )
+      }
+    }
+    if (hero && !leg && s === -1) {
+      const knife = new T.Group()
+      lower.add(knife)
+      knife.position.set(-0.018, -0.314, 0.031)
+      knife.rotation.z = -0.48
+      knife.rotation.y = 0.52
+      knife.rotation.x = -0.6
+      part(knife, '#14171a', 0, 0, 0, 0.037, 0.155, 0.038, cyl)
+      for (let j = 0; j < 6; j++)
+        part(knife, '#505157', 0, 0.054 - j * 0.021, 0, 0.039, 0.008, 0.04, cyl)
+      part(knife, '#889196', 0, -0.081, 0, 0.09, 0.015, 0.032)
+      part(knife, '#849095', 0, 0.081, 0, 0.045, 0.016, 0.044, cyl)
+      profile(knife, '!#b9d2de', [
+        [-0.332, 0.0005, 0.0005],
+        [-0.279, 0.017, 0.003],
+        [-0.233, 0.027, 0.005],
+        [-0.091, 0.027, 0.006],
+      ])
+      part(knife, '!#d9f7fa', -0.025, -0.165, 0.002, 0.003, 0.144, 0.006)
+      part(knife, '#53676f', 0.006, -0.171, 0.006, 0.006, 0.127, 0.002)
+      batch(knife)
+    }
     batch(upper)
     batch(lower)
     joints.push({ upper, lower, s, leg })
@@ -383,7 +562,33 @@ function human(type, id = 0) {
             ? -0.84
             : -0.33
       }
-      shade.visible = !p.y
+      const strike = p.attack ? Math.sin(Math.PI * (1 - p.attack / 0.78)) : 0
+      const fall = p.dead ? Math.min(1, Math.max(0, (p.fall - 0.14) / 0.69)) : 0
+      head.rotation.y = hero ? 0.115 * Math.sin(t * 1.32) : 0.06 * Math.sin(t)
+      head.rotation.x =
+        -body.rotation.x * 0.65 + 0.025 * Math.sin(t * 1.7) + strike * 0.24
+      body.rotation.x += strike * 0.38
+      body.rotation.y += strike * 0.36
+      body.position.z = 0.22 * strike
+      body.rotation.z = fall * fall * 1.53
+      body.position.y += fall * 0.18
+      body.position.x = 0.26 * fall
+      for (const { upper, lower, s, leg } of joints) {
+        if (!leg) {
+          upper.rotation.x -= strike * (s === -1 ? 1.86 : 1.28)
+          upper.rotation.z = s * (0.12 + 0.11 * strike + 0.18 * fall)
+          lower.rotation.x -= 0.26 * strike
+          if (hero && s === -1) upper.rotation.z -= 0.13
+          if (p.preview && s === -1) {
+            upper.rotation.x = -0.31
+            lower.rotation.x = -1.12
+          }
+        } else {
+          lower.rotation.x += fall * 0.68
+          upper.rotation.x -= fall * 0.42
+        }
+      }
+      shade.visible = !p.y && !p.dead
     },
   }
 }
@@ -979,6 +1184,7 @@ export class View {
       menu ? 2.55 : 2.85,
       menu ? 20.6 : p.z + 1,
     )
+    this.torch.intensity = menu ? 12 : 22
     this.torch.color.set(s ? 0xbd86ff : menu ? 0xffdfb8 : 0xb3fff3)
     this.moon.intensity = s ? 1.15 : m.dark[f] > 0 ? 0.33 : 2.1
     this.scene.fog.color.set(s ? '#463462' : m.lockdown ? '#592731' : '#193341')
@@ -1007,7 +1213,7 @@ export class View {
       const a = m.guards[i]
       o.root.visible = !menu && a.f === f
       const { o: shade, ink } = this.casts[i]
-      shade.visible = o.root.visible && a !== m.puppet
+      shade.visible = o.root.visible && !a.dead && a !== m.puppet
       if (shade.visible) {
         const e = shadowEnd(a)
         shade.position.set(a.x, 0.059, a.z)
@@ -1023,7 +1229,11 @@ export class View {
             : 0x0b1019,
         )
       }
-      o.pose(a, t + i, a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1))
+      o.pose(
+        a.dead ? { ...a, fall: m.time - a.deadAt } : a,
+        t + i,
+        !a.dead && a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1),
+      )
     })
     this.civs.forEach((o, i) => {
       const a = m.civs[i]
@@ -1035,9 +1245,18 @@ export class View {
     this.ring.scale.setScalar(12 * (1 - Math.min(1, m.ping)) + 0.4)
     if (menu) {
       const mobile = c.aspect < 1
-      this.human.pose({ x: 3.16, z: 18.22, yaw: 0.15 }, t, false)
+      this.human.pose(
+        {
+          x: mobile ? 3.16 : 3.65,
+          z: mobile ? 18.22 : 18.96,
+          yaw: 0.16,
+          preview: true,
+        },
+        t,
+        false,
+      )
       c.position.set(4.65 + 0.15 * Math.sin(t * 0.33), 1.38, 20.6)
-      c.lookAt(mobile ? 1.65 : -1.7, mobile ? 1.9 : 1.72, 16)
+      c.lookAt(mobile ? 1.65 : -1.7, mobile ? 1.9 : 1.62, 16)
     } else {
       const target = new T.Vector3(p.x, 1.42 + (p.y || 0), p.z)
       let reach = 4.2

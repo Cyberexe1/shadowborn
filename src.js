@@ -38,6 +38,8 @@ size()
 window.addEventListener('resize', size)
 const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
+<b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. The guard dies and cannot be possessed. Civilians are never targets.
+
 <b>DEAD AIR</b>   Detach with Q and step into a guard’s violet shadow. Press R to copy the rescue codes and reveal the survivors. If needed, E at the street relay in person recovers the codes for 45 seconds. Avoid the orange drone circle. Cut power to ground the local drone for 25 seconds.
 
 <b>LANTERN ROW</b>   Search the near west house and middle east house, then climb a cyan ladder inside either southern house for the rooftop rescue. Use E at ladders in either direction. Your body is safe in the green square. Red hunters can sever your link. Other guards cannot see the shadow.
@@ -449,7 +451,9 @@ function result() {
       time(m.time) +
       '\n<b>SHADOWS USED</b>   ' +
       (3 - m.charges) +
-      ' / 3\n<b>SCORE</b>   ' +
+      ' / 3\n<b>TAKEDOWNS</b>   ' +
+      m.guards.filter((g) => g.dead).length +
+      '\n<b>SCORE</b>   ' +
       score +
       '    •    BEST ' +
       best,
@@ -501,9 +505,13 @@ function result() {
 }
 function action(code) {
   if (home || paused) return
+  if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
   switch (code) {
     case 'Space':
       if (!m.detached && !m.air) m.air = 0.68
+      break
+    case 'KeyK':
+      if (m.takedown()) sound(310, 65)
       break
     case 'KeyQ':
       m.toggle()
@@ -600,11 +608,13 @@ const controls = [
   ['KeyV', 'Trace'],
   ['Crouch', 'Sneak'],
   ['KeyR', 'Possess'],
+  ['KeyK', 'Knife'],
   ['KeyX', 'Swap'],
   ['KeyB', 'Send'],
 ]
 for (const [code, text] of controls) {
   const el = document.createElement('button')
+  el.id = 'touch' + code
   el.textContent = text
   el.onclick = () => action(code)
   $('pad').append(el)
@@ -693,7 +703,8 @@ function radar(el, p, small) {
       0.58,
     )
   for (const a of m.guards) {
-    if (a.f !== p.f || (!small && a.tag < m.time && dist(p, a) > 8)) continue
+    if (a.dead || a.f !== p.f || (!small && a.tag < m.time && dist(p, a) > 8))
+      continue
     c.fillStyle = '#ff534033'
     c.beginPath()
     c.moveTo(a.x, a.z)
@@ -746,6 +757,7 @@ function hud() {
   c.clearRect(0, 0, innerWidth, innerHeight)
   for (const a of m.guards)
     if (
+      !a.dead &&
       a.f === f &&
       (a.tag > m.time || a.sees || (d && clear(p, a) && dist(p, a) < 10))
     )
@@ -842,43 +854,50 @@ function hud() {
     (m.airRaid || m.lockdown) && m.remaining < 60,
   )
   const target = m.target()
-  $('prompt').textContent = m.puppet
-    ? m.radioUsed
-      ? 'WASD · Control guard / R · Release'
-      : 'E · Stand down / R · Release'
-    : d && !m.possessed && m.guards.some((a) => touches(a, p))
-      ? 'R · Possess guard'
-      : target
-        ? {
-            lift: m.city
-              ? f === 3
-                ? 'E · Climb to roof'
-                : 'E · Descend to street'
-              : (f < 2 ? 'E ↑ Up  ' : '') +
-                (f > 0 ? 'C ↓ Down' : '') +
-                ' · Lift',
-            memory: selected
-              ? m.unlocked[f]
-                ? 'Tracker offline'
-                : d
-                  ? 'V · Decode tracker'
-                  : 'E · Override −20s or Q then V'
-              : 'V · Read shadow memory',
-            civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
-            lure: 'E · Distract patrols',
-            lights:
-              m.airRaid && !m.unlocked[3] && f === 3 && !d
-                ? 'E · Override codes −45s'
-                : 'E · Cut lights',
-            exit: m.safe
-              ? 'E · Extract early'
-              : m.city
-                ? 'Safe zone · Bring civilians here'
-                : 'Green zone · Bring civilians here',
-          }[target.type]
-        : d && m.left < 6
-          ? 'Recall imminent · Q'
-          : ''
+  const ready = m.knifeTarget()
+  $('touchKeyK').hidden = d
+  $('touchKeyR').hidden = !d
+  $('touchKeyK').classList.toggle('ready', !!ready)
+  $('prompt').classList.toggle('ready', !!ready)
+  $('prompt').textContent = ready
+    ? 'K · Knife takedown'
+    : m.puppet
+      ? m.radioUsed
+        ? 'WASD · Control guard / R · Release'
+        : 'E · Stand down / R · Release'
+      : d && !m.possessed && m.guards.some((a) => touches(a, p))
+        ? 'R · Possess guard'
+        : target
+          ? {
+              lift: m.city
+                ? f === 3
+                  ? 'E · Climb to roof'
+                  : 'E · Descend to street'
+                : (f < 2 ? 'E ↑ Up  ' : '') +
+                  (f > 0 ? 'C ↓ Down' : '') +
+                  ' · Lift',
+              memory: selected
+                ? m.unlocked[f]
+                  ? 'Tracker offline'
+                  : d
+                    ? 'V · Decode tracker'
+                    : 'E · Override −20s or Q then V'
+                : 'V · Read shadow memory',
+              civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
+              lure: 'E · Distract patrols',
+              lights:
+                m.airRaid && !m.unlocked[3] && f === 3 && !d
+                  ? 'E · Override codes −45s'
+                  : 'E · Cut lights',
+              exit: m.safe
+                ? 'E · Extract early'
+                : m.city
+                  ? 'Safe zone · Bring civilians here'
+                  : 'Green zone · Bring civilians here',
+            }[target.type]
+          : d && m.left < 6
+            ? 'Recall imminent · Q'
+            : ''
   $('mtitle').textContent = document.body.classList.contains('large')
     ? 'TAP TO CLOSE'
     : 'RADAR'

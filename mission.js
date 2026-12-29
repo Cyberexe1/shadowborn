@@ -91,7 +91,7 @@ export function shadowEnd(g) {
   return end
 }
 export function touches(g, p) {
-  if (g.f !== p.f || dist(g, p) > 2.8 || !clear(g, p)) return false
+  if (g.dead || g.f !== p.f || dist(g, p) > 2.8 || !clear(g, p)) return false
   const end = shadowEnd(g),
     dx = end.x - g.x,
     dz = end.z - g.z
@@ -372,7 +372,7 @@ export class Mission {
         found++
       }
     for (const g of this.guards
-      .filter(range)
+      .filter((g) => !g.dead && range(g))
       .sort((a, b) => dist(a, this.player) - dist(b, this.player))) {
       if (!this.known.has(g) && this.scans < 1) continue
       if (!this.known.has(g)) {
@@ -383,6 +383,44 @@ export class Mission {
       tags++
     }
     this.say(tags + ' patrols marked • ' + found + ' civilians located', 2)
+  }
+  // Interact only with a living patrol in the same unobstructed space.
+  knifeTarget() {
+    if (this.detached || this.air > 0 || this.outcome || this.body.attack > 0)
+      return null
+    const p = this.body
+    let nearest = null,
+      limit = 1.55
+    for (const g of this.guards) {
+      const r = dist(p, g)
+      if (g.dead || r < 0.025 || r > limit || !clear(p, g)) continue
+      const rear =
+        ((g.x - p.x) * Math.sin(g.yaw) + (g.z - p.z) * Math.cos(g.yaw)) / r
+      if (rear < 0.6) continue
+      nearest = g
+      limit = r
+    }
+    return nearest
+  }
+  takedown() {
+    const g = this.knifeTarget()
+    if (!g) {
+      this.say(
+        this.detached
+          ? 'Recall first • Knife needs human form'
+          : 'Move close behind a patrol',
+        1.3,
+      )
+      return false
+    }
+    this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
+    this.body.attack = 0.78
+    g.dead = true
+    g.deadAt = this.time
+    g.sees = false
+    g.alert = g.tag = 0
+    this.say('Guard eliminated', 1.6)
+    return true
   }
   possess() {
     if (this.puppet) {
@@ -404,7 +442,10 @@ export class Mission {
   exchange() {
     if (!this.detached || this.puppet || this.swapped)
       return this.say('Exchange requires a free shadow.')
-    if (solid(this.player) || this.guards.some((g) => dist(g, this.player) < 1))
+    if (
+      solid(this.player) ||
+      this.guards.some((g) => !g.dead && dist(g, this.player) < 1)
+    )
       return this.say('Destination blocked.')
     if (this.team.length) return this.say('Escort active. Stay with your team.')
     Object.assign(this.body, this.player)
@@ -455,6 +496,7 @@ export class Mission {
       let count = 0
       for (const g of this.guards) {
         if (
+          !g.dead &&
           g !== this.puppet &&
           g.f === this.puppet.f &&
           dist(g, this.puppet) < 12
@@ -549,6 +591,7 @@ export class Mission {
     }
     const a = this.actor,
       b = this.body
+    b.attack = Math.max(0, (b.attack || 0) - dt)
     this.air = Math.max(0, this.air - dt)
     b.y = 8 * this.air * (0.68 - this.air)
     this.crouch = crouch && !this.detached
@@ -562,7 +605,7 @@ export class Mission {
             ? 6.2
             : 3.95
     const len = Math.hypot(dx, dz)
-    this.walking = len > 0.1
+    this.walking = len > 0.1 && !b.attack
     if (this.walking) {
       a.yaw = Math.atan2(dx, dz)
       move(
@@ -620,6 +663,7 @@ export class Mission {
     let exposure = illuminated ? 39 : hit ? 50 : 0
     if (hit) this.alarm = 4
     for (const g of this.guards) {
+      if (g.dead) continue
       g.freeze -= dt
       if (g === this.puppet || g.freeze > 0) {
         g.sees = false
@@ -633,7 +677,7 @@ export class Mission {
       g.sees =
         !sheltered &&
         d < range &&
-        (d < 1.15 || Math.cos(angle - g.yaw) > 0.65) &&
+        (d < (this.crouch ? 0.38 : 0.83) || Math.cos(angle - g.yaw) > 0.65) &&
         clear(g, b)
       if (g.sees) {
         g.alert = 3
