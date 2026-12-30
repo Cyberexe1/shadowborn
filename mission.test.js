@@ -1125,3 +1125,105 @@ test('a human pistol shot sends backup to cover the report without targeting a h
   assert.deepEqual(b.clue.watch, point(0, 20))
   assert.ok(!b.engaged)
 })
+
+function controlledGuard(id, living) {
+  const m = new Mission(id)
+  const g = m.guards[0]
+  Object.assign(g, point(0, 19, m.body.f))
+  if (living) {
+    m.toggle()
+    Object.assign(m.player, point(g.x, g.z, g.f))
+    m.possess()
+  } else {
+    m.defeat(g, 'knife')
+    g.deadAt = -3
+    assert.ok(m.controlFallen())
+  }
+  assert.equal(m.actor, g)
+  m.invulnerable = 30
+  return m
+}
+for (const living of [true, false]) {
+  const mode = living ? 'living guard' : 'fallen guard'
+  test(
+    mode +
+      ' can move left, ride lifts in both directions and save on another floor',
+    () => {
+      const m = controlledGuard(false, living)
+      const g = m.actor
+      m.update(0.1, -1, 0, false, false)
+      assert.ok(g.x < 0)
+      assert.equal(m.body.x, 0)
+      const time = m.left
+      Object.assign(g, point(0, -8.5))
+      for (const [dir, f] of [
+        [1, 1],
+        [1, 2],
+        [-1, 1],
+      ]) {
+        assert.equal(m.target().type, 'lift')
+        m.interact(dir)
+        assert.equal(g.f, f)
+        assert.equal(m.actor, g)
+        assert.equal(m.body.f, 0)
+        assert.equal(m.left, time)
+        assert.equal(m.radioUsed, false)
+      }
+      m.recall()
+      if (living) assert.ok(g.path.every((p) => p.f === 1))
+      const next = new Mission()
+      next.restore(JSON.parse(JSON.stringify(m.snapshot())))
+      assert.equal(next.guards[0].f, 1)
+      if (!living) assert.ok(next.access.has(0) && !next.access.has(1))
+    },
+  )
+  test(
+    mode + ' uses both rooftop ladders and returns through the south gate',
+    () => {
+      const m = controlledGuard('city', living)
+      for (const x of [-7, 7]) {
+        Object.assign(m.actor, point(x, 13, 3))
+        m.interact()
+        assert.equal(m.actor.f, 4)
+        m.interact()
+        assert.equal(m.actor.f, 3)
+      }
+      const n = controlledGuard('end', living)
+      Object.assign(n.actor, point(0, -10, 5))
+      n.interact()
+      assert.equal(n.actor.f, 6)
+      n.actor.z = 20
+      n.interact()
+      assert.equal(n.actor.f, 5)
+      assert.equal(n.body.z, 20)
+    },
+  )
+}
+test('away from lifts, stand-down still works and a host cannot extract', () => {
+  const m = controlledGuard(false, true)
+  m.interact()
+  assert.ok(m.radioUsed)
+  const n = controlledGuard('city', false)
+  assert.equal(n.target(), null)
+  n.interact()
+  assert.ok(!n.outcome)
+})
+test('all patrol endpoints are walkable and old rooftop saves allow left movement', () => {
+  for (const id of [false, true, 'city', 'air', 'end']) {
+    const m = new Mission(id)
+    for (const g of m.guards) for (const p of g.path) assert.ok(!solid(p))
+    if (!m.city) continue
+    const data = m.snapshot()
+    data.guards[6][3] = -13
+    m.restore(data)
+    const g = m.guards[6]
+    assert.ok(!solid(g))
+    m.toggle()
+    Object.assign(m.player, point(g.x, g.z, g.f))
+    m.possess()
+    assert.equal(m.actor, g)
+    const x = g.x
+    m.update(0.05, -1, 0, false, false)
+    assert.ok(g.x < x)
+  }
+})

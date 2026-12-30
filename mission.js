@@ -100,7 +100,7 @@ export const cityRoutes = [
   [16, -9, 16, 14, 3],
   [-12, -2, 12, -2, 3],
   [4, 18, 12, 18, 3],
-  [-13, -8, -13, 8, 4],
+  [-12.4, -8, -12.4, 8, 4],
   [7, -8, 7, 10, 4],
   [-7, 2, 7, 2, 4],
 ]
@@ -489,6 +489,7 @@ export class Mission {
     return {
       v: 1,
       safe: this.civs.map((c) => c.state === 'safe'),
+      intelFloors: this.intel.map((i) => i.f),
       intel: this.intel.map((i) => callSigns.indexOf(i.name)),
       guards: this.guards.map((g) => [
         g.dead || false,
@@ -547,17 +548,32 @@ export class Mission {
     ;[this.swapped, this.radioUsed, this.possessed, this.armed] =
       data.flags.map(Boolean)
     Object.assign(this.body, { mag, reserve })
+    const validFloor = (f) =>
+      Number.isInteger(f) &&
+      (this.finale
+        ? f >= 5 && f <= 8
+        : this.city
+          ? f === 3 || f === 4
+          : f >= 0 && f <= 2)
     this.guards.forEach((g, i) => {
       const [dead, spent, armor, x, z, f, yaw] = data.guards[i]
-      if (![armor, x, z, f, yaw].every(Number.isFinite) || f !== g.f)
+      if (![armor, x, z, f, yaw].every(Number.isFinite) || !validFloor(f))
         throw Error('Invalid guard')
       Object.assign(g, { dead, spent, armor, x, z, f, yaw, deadAt: time - 3 })
+      // Older saves can contain the west roof spawn inside the tank collider.
+      if (this.city && i === 6 && f === 4 && x === -13 && z === -8)
+        g.x = g.path[0].x
+      if (!dead && g.path[0].f !== g.f) this.localPatrol(g)
     })
     this.civs.forEach((c, i) => {
       if (data.safe[i]) c.state = 'safe'
     })
-    for (const id of data.intel.slice().reverse())
-      this.recoverIntel(this.guards[id])
+    for (let i = data.intel.length - 1; i >= 0; i--) {
+      const guard = this.guards[data.intel[i]]
+      const f = data.intelFloors?.[i] ?? guard.f
+      if (!validFloor(f)) throw Error('Invalid intelligence floor')
+      this.recoverIntel(guard, f)
+    }
     if (this.airRaid && this.unlocked[3])
       for (const c of this.civs) c.known = true
     this.checkpoint = this.safe
@@ -839,8 +855,29 @@ export class Mission {
     this.player = this.body
     this.say('Recalled • Body under your control')
   }
+  localPatrol(g) {
+    // A released patrol must never chase waypoints on the old floor.
+    const start = point(g.x, g.z, g.f)
+    for (const radius of [4, 2, 1]) {
+      for (const [dx, dz] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ]) {
+        const end = point(g.x + dx * radius, g.z + dz * radius, g.f)
+        if (solid(end) || !clear(start, end)) continue
+        g.path = [start, end]
+        g.to = 1
+        return
+      }
+    }
+    g.path = [start, start]
+    g.to = 0
+  }
   release() {
     if (this.puppet) {
+      if (this.puppet.path[0].f !== this.puppet.f) this.localPatrol(this.puppet)
       this.puppet.freeze = 3
       this.puppet.alert = 0
       this.puppet = null
@@ -1031,8 +1068,7 @@ export class Mission {
     this.body.queued = !this.body.queued
     return true
   }
-  recoverIntel(g) {
-    const f = g.f
+  recoverIntel(g, f = g.f) {
     const leader = this.guards.find((a) => a.f === f && a.commander)
     const locals = this.civs.filter((c) => c.f === f)
     for (const c of locals) c.known = true
@@ -1058,9 +1094,9 @@ export class Mission {
     this.say(record.name + ' • ' + record.route + ' unlocked • M for intel', 4)
   }
   passage() {
-    const p = this.body
+    const p = this.actor
     if (
-      this.detached ||
+      (this.detached && !this.puppet && !this.host) ||
       this.air ||
       p.attack ||
       p.punch ||
@@ -1354,7 +1390,7 @@ export class Mission {
     this.possessed = true
     g.tag = this.time + (this.has('mark') ? 90 : 60)
     g.alert = 0
-    this.say('Guard controlled • E orders a stand-down • R releases.')
+    this.say('Guard controlled • E travel or stand down • R releases.')
     this.recoverCodes(false)
     this.taint(25)
   }
@@ -1375,8 +1411,18 @@ export class Mission {
     this.say('Position exchanged • Shadow energy depleted')
   }
   target() {
-    if (this.puppet) return null
-    const p = this.player
+    const p = this.actor
+    if (this.host || this.puppet) {
+      return (
+        sites.find(
+          (o) =>
+            (o.type === 'lift' || o.type === 'gate') &&
+            o.f === p.f &&
+            dist(o, p) < 2.15 &&
+            clear(p, o),
+        ) || this.passage()
+      )
+    }
     const hatch = this.passage()
     if (hatch) return hatch
     const opts = [
@@ -1413,8 +1459,10 @@ export class Mission {
   }
   interact(direction = 1) {
     if (this.body.punch) return
-    if (this.host) return false
-    if (this.puppet) {
+    const t = this.target()
+    if (this.host && !t)
+      return this.say('Move closer to a lift, ladder or gate.')
+    if (this.puppet && !t) {
       if (direction < 0 || this.radioUsed)
         return this.say('R to release control')
       this.radioUsed = true
@@ -1441,9 +1489,8 @@ export class Mission {
       )
       return
     }
-    const t = this.target()
     if (!t) return this.say('Move closer to a marker. Open the map with Tab.')
-    const p = this.player
+    const p = this.actor
     if (t.type === 'core') {
       if (this.detached) return this.say('Return in person to sever the link')
       this.guards[8].armor = 0
@@ -1475,9 +1522,11 @@ export class Mission {
       if (this.guards.some((a) => !a.dead && dist(a, dest) < 1.3))
         return this.say('Exit blocked • Wait for the guard to move')
       Object.assign(p, point(dest.x, dest.z, dest.f))
-      this.trail = []
-      for (const c of this.team)
-        Object.assign(c, point(p.x, p.z, p.f), { steps: 0 })
+      if (!this.detached) {
+        this.trail = []
+        for (const c of this.team)
+          Object.assign(c, point(p.x, p.z, p.f), { steps: 0 })
+      }
       this.say(t.name + ' • Passage crossed', 2)
       return
     }
@@ -1487,7 +1536,15 @@ export class Mission {
         return this.say(
           next < 0 ? 'Ground floor • E goes up' : 'Top floor • C goes down',
         )
-      p.f = next
+      // A nearby landing can be inside a wall on the destination floor.
+      if (
+        solid(
+          point(p.x, p.z, next),
+          this.detached && !this.host && !this.puppet,
+        )
+      ) {
+        Object.assign(p, point(t.x, t.z, next))
+      } else p.f = next
       if (!this.detached) {
         this.trail = []
         this.team.forEach((c) =>
@@ -1666,29 +1723,28 @@ export class Mission {
     this.air = Math.max(0, this.air - dt)
     b.y = 8 * this.air * (0.68 - this.air)
     this.crouch = crouch && !this.detached
-    const speed = this.host
+    const controlled = this.host || this.puppet
+    const speed = controlled
       ? fast
         ? 6.2
         : 4.3
-      : this.puppet
-        ? 3
-        : this.detached
-          ? 6.6
-          : crouch
-            ? 2.15
-            : fast
-              ? 6.2
-              : 3.95
+      : this.detached
+        ? 6.6
+        : crouch
+          ? 2.15
+          : fast
+            ? 6.2
+            : 3.95
     const len = Math.hypot(dx, dz)
     this.walking = len > 0.1 && !b.attack && !b.punch
     const firing = this.host && this.shot && this.time - this.shot.time < 0.18
-    const aiming = this.host && aimYaw != null
+    const aiming = controlled && aimYaw != null
     if (aiming && !firing) a.yaw = Math.PI - aimYaw
     const oldX = b.x,
       oldZ = b.z
     if (this.walking) {
       if (!aiming && !firing) a.yaw = Math.atan2(dx, dz)
-      const stride = (dt * speed * (this.host ? Math.min(1, len) : 1)) / len
+      const stride = (dt * speed * (controlled ? Math.min(1, len) : 1)) / len
       const beforeX = a.x,
         beforeZ = a.z
       move(
@@ -1697,7 +1753,7 @@ export class Mission {
         dz * stride,
         this.detached && !this.puppet && !this.host,
       )
-      if (this.host) this.walking = a.x !== beforeX || a.z !== beforeZ
+      if (controlled) this.walking = a.x !== beforeX || a.z !== beforeZ
     }
     this.running =
       !this.detached &&

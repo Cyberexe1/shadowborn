@@ -71,7 +71,7 @@ const guide = `<b>SHADOW COST</b>   Possession, clones and blinking raise corrup
 
 <b>MOVE</b>   WASD or arrows. Drag to look. Space jumps, Shift sprints, Ctrl crouches. A low profile shortens guard vision. Break line of sight behind cover to lose suspicion. At 100% exposure your body is captured.
 
-<b>TRAVEL</b>   Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
+<b>TRAVEL</b>   Controlled guards can use lifts, roof ladders and gates. Cyan lifts are at the north end of the central aisle and the southeast corner. E goes up and C goes down. Tab or tap radar for the map. North is always up. V reads violet memories as a shadow.
 
 <b>SCOUT</b>   Q detaches or recalls. Three charges, 30 seconds each. Only hunters can see the shadow. Your body can still be caught. F tags up to five patrols per trip for 60 seconds and reveals nearby civilians. Shadow passes through crates. Two uses shared by Echo, relays and intercoms per trip.
 
@@ -1171,7 +1171,8 @@ function action(code) {
       return
     }
     if (code === 'Space' && m.fire(yaw)) gunshot()
-    if (!['Escape', 'KeyH', 'Tab', 'KeyQ'].includes(code)) return
+    if (!['Escape', 'KeyH', 'Tab', 'KeyQ', 'KeyE', 'KeyC'].includes(code))
+      return
   }
   switch (code) {
     case 'Space':
@@ -1538,7 +1539,7 @@ function hud() {
   ) {
     guardMode = !!m.host
     $('keys').innerHTML = guardMode
-      ? '<b>WASD</b> Move · <b>Shift</b> Sprint · <b>Drag</b> Aim · <b>F</b> Focus · <b>Space</b> Fire · <b>T</b> Release'
+      ? '<b>WASD</b> Move · <b>E / C</b> Travel · <b>Drag</b> Aim · <b>F</b> Focus · <b>Space</b> Fire · <b>T</b> Release'
       : normalKeys
   }
   if (m.trap)
@@ -1792,8 +1793,26 @@ function hud() {
       ? 'Cancel'
       : 'Control'
   $('touchKeyG').hidden = !!m.host || !d || !!m.puppet
-  $('touchKeyC').hidden =
-    !!m.host || (d && (!target || target.type !== 'lift' || m.city || f === 0))
+  const controlled = m.host || m.puppet
+  const lift = target?.type === 'lift'
+  const down = lift && !m.city && f > 0
+  $('touchKeyC').hidden = d && !down
+  $('touchKeyE').hidden =
+    !!controlled &&
+    (!target ? !!m.host || m.radioUsed : lift && !m.city && f === 2)
+  $('touchKeyE').textContent = lift
+    ? m.city
+      ? f === 3
+        ? 'Climb'
+        : 'Descend'
+      : 'Lift ↑'
+    : target?.type === 'gate'
+      ? 'Cross'
+      : target?.type === 'passage'
+        ? 'Passage'
+        : m.puppet
+          ? 'Radio'
+          : 'Use / ↑'
   $('touchKeyK').hidden = d
   $('touchKeyR').hidden = !d && !m.armed
   $('touchKeyR').textContent = m.gunner ? 'Reload' : 'Possess'
@@ -1859,11 +1878,20 @@ function hud() {
                   : d && m.left < 6
                     ? 'Recall imminent · Q'
                     : ''
+  if (controlled && target) {
+    $('prompt').textContent = lift
+      ? m.city
+        ? f === 3
+          ? 'E · Climb to roof'
+          : 'E · Descend to street'
+        : (f < 2 ? 'E ↑ Up  ' : '') + (down ? 'C ↓ Down' : '') + ' · Lift'
+      : 'E · Cross ' + target.name
+  }
   if (Object.keys(bindings).length) {
     $('prompt').textContent = hints($('prompt').textContent)
     $('keys').textContent = hints(
       guardMode
-        ? 'WASD Move · Shift Sprint · F Focus · Space Fire · T Release'
+        ? 'WASD Move · E / C Travel · F Focus · Space Fire · T Release'
         : 'WASD Move · E Use · F Scan · K Knife · T Control · H Guide',
     )
   }

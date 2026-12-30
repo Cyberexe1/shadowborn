@@ -52,7 +52,9 @@ Choose any mission on the title screen. Completing Nightfall with three rescues 
 
 ### Shadow possession
 
-In all five missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
+Living and fallen guards both use A or Left Arrow to move left, E to ride up and C to ride down. Use E in either direction on rooftop ladders, gates and unlocked passages. On touchscreens use the travel buttons that appear nearby. Only the guard changes floors. The original body stays where you left it and the possession timer keeps running.
+
+In all five missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. Away from travel points, E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
 
 ## Dead Air and campaign hub
 
