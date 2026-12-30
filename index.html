@@ -18,7 +18,10 @@
         <div class="brand">
           <img src="/mark.svg" />UMBRA<span> / FIELD OPS</span>
         </div>
-        <button id="records">Service record</button>
+        <div class="tools">
+          <button id="kit">Skills &amp; settings</button
+          ><button id="records">Service record</button>
+        </div>
       </header>
       <main class="splash">
         <div class="kicker">
@@ -33,6 +36,7 @@
         </section>
         <div class="row">
           <button class="primary" id="start">Deploy <span>→</span></button
+          ><button id="resume" hidden>Continue</button
           ><button id="guide">Field guide</button
           ><button id="share">Copy link</button>
         </div>
@@ -70,6 +74,7 @@
       <div id="prompt"></div>
       <div id="bottom">
         <div id="lives"></div>
+        <div id="taint"></div>
         <div id="mode"></div>
         <div id="charges"></div>
         <div id="power"></div>
@@ -93,6 +98,12 @@
       <button id="intel">M · Intel 0</button>
       <button id="pause" aria-label="Pause">Ⅱ</button>
     </div>
+    <section id="story" hidden>
+      <span id="chapter"></span>
+      <h2 id="heading"></h2>
+      <p id="line"></p>
+      <button id="skip">Skip • Space</button>
+    </section>
     <section id="loss" hidden role="status">
       <div><strong>Agent down</strong><span id="retry"></span></div>
     </section>

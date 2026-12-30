@@ -682,7 +682,7 @@ h2 {
 }
 #missions {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 1vw;
 }
 #missions button {
@@ -1034,5 +1034,129 @@ h2 {
     font-size: 11px;
     padding: 6px;
     right: calc(3vw + 43px);
+  }
+}
+#story {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: start;
+  padding: 8vw;
+  background: linear-gradient(0deg, #030b14ee, transparent 77%);
+  border-block: 6vh solid #03060a;
+  animation: reveal 0.55s ease-out;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#chapter,
+#taint {
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  color: #d3b4fc;
+  letter-spacing: 1px;
+}
+#taint.high {
+  color: #ff896e;
+}
+#story h2 {
+  font-size: clamp(36px, 8vw, 100px);
+  color: var(--tone);
+  margin: 1vh 0;
+}
+#story p {
+  font:
+    500 clamp(17px, 2.4vw, 26px)/1.25 'Barlow Condensed',
+    sans-serif;
+  max-width: 560px;
+}
+#skip {
+  position: absolute;
+  right: 4vw;
+  bottom: 3vh;
+  font-size: 13px;
+}
+.tools {
+  display: flex;
+  gap: 8px;
+}
+#kit {
+  font-size: 14px;
+  padding: 8px 12px;
+}
+@media (max-width: 760px) {
+  #home {
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+  #missions {
+    display: flex;
+    overflow-x: auto;
+    touch-action: pan-x;
+    scroll-snap-type: x mandatory;
+    padding: 3px;
+  }
+  #missions button {
+    flex: 0 0 39%;
+    scroll-snap-align: start;
+  }
+  #kit,
+  #records {
+    font-size: 11px !important;
+    padding: 6px !important;
+    letter-spacing: 0;
+  }
+  #taint {
+    font-size: 9px;
+  }
+  #home .row {
+    flex-wrap: wrap !important;
+  }
+  #top .brand {
+    font-size: 11px;
+  }
+  #top .brand img {
+    width: 20px;
+  }
+  #story {
+    padding-bottom: 16vh;
+  }
+}
+@media (max-height: 540px) {
+  #taint {
+    font-size: 9px;
+  }
+  #kit {
+    font-size: 12px;
+    padding: 6px;
+  }
+  #story {
+    padding-bottom: 12vh;
+  }
+  #top .brand span {
+    display: none;
+  }
+}
+#missions button[aria-pressed='true'] canvas {
+  animation: approach 9s ease-in-out infinite alternate;
+}
+@keyframes approach {
+  to {
+    transform: scale(1.1) translateX(-2%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #missions button canvas,
+  #story {
+    animation: none !important;
   }
 }

@@ -1,4 +1,4 @@
-# SHADOWBORN · Blacksite 09
+# SHADOWBORN · Last Light
 
 A third-person stealth game built with Three.js and Vite. Find Mira, Dev and Noor across three floors of a research facility, evade nine guards and escort the survivors to the green square outside. Leave early after a rescue, save all three or get captured.
 
@@ -12,6 +12,9 @@ You have three detachments per mission. Each lasts 30 seconds and ends immediate
 | Shift, Ctrl, Space | Sprint, sneak, jump |
 | T or Control | Take over a nearby fallen guard once for 60 seconds. T or Q releases control early. |
 | Space, click or Fire while controlling a fallen guard | Drag to aim, then fire the pistol at the patrol marked by the red ring. |
+| L, J, R | Take a pistol from an unused fallen guard, fire, reload |
+| U | Stun a close unarmored enemy for 1.8 seconds. Four-second cooldown. |
+| Z, N | Leave a decoy or blink up to six metres forward while detached |
 | K or Knife | Perform a lethal takedown when the gold prompt appears behind a guard |
 | Q, F, V | Detach or recall, scan, read a violet memory |
 | G or Echo | Spend one shadow interaction to draw guards to a fixed location |
@@ -35,7 +38,7 @@ npm run dev
 
 Run `npm run build` for the static production build in `dist/`. Run `npm run preview` to serve that build locally.
 
-The mission simulation and automated tests run independently of the renderer. The game generates the environment and character models in code. Audio effects are opt-in. The browser stores the last selected operation, best score, highest rescue count and completion per mission. Active runs reset on refresh.
+The mission simulation and automated tests run independently of the renderer. The game generates the environment and character models in code. Audio effects are opt-in. The browser stores the last selected operation, best score, highest rescue count and completion per mission. Continue resumes the most recent partial rescue checkpoint in your browser.
 
 ## Campaign
 
@@ -49,13 +52,13 @@ Choose any mission on the title screen. Completing Nightfall with three rescues 
 
 ### Shadow possession
 
-In all four missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
+In all five missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
 
 ## Dead Air and campaign hub
 
 [04 / Dead Air](https://shadowborn-seven.vercel.app/?mission=4) revisits Lantern Row with a three-minute evacuation window. Enter a patrol shadow and press R to copy the rescue codes. If you miss your chance, use the street relay in person for a 45-second penalty. The orange circle marks the surveillance drone. It detects an unattended body too. Cut power to disable surveillance on your current level for 25 seconds.
 
-The campaign hub lets you choose any of four missions. Copy link shares the selected operation. Service record tracks best scores, highest rescue counts and fastest full clears in this browser. The total sums the best rescue count for each mission. Times are recorded from this update onward.
+The campaign hub lets you choose any of five missions. Copy link shares the selected operation. Service record tracks best scores, highest rescue counts and fastest full clears in this browser. The total sums the best rescue count for each mission. Times are recorded from this update onward.
 
 ### Knife takedowns
 
@@ -94,3 +97,20 @@ Return to your body and press E at either pink hatch. Followers come with you. A
 | Skybridge | Cable car |
 
 Commanders wear gold chevrons and can radio farther than other patrols. When they identify a possessed shooter, they can send up to two nearby reserves to flank the last reported position. Investigators plan routes around solid cover. They must regain sight to fire.
+
+
+### 05 / [Last Light](https://shadowborn-seven.vercel.app/?mission=5)
+
+Follow cyan gates north from Pine Ridge. Escort Jai from Fort Nine and Anya from Mercy Ward. In Deep Lab the Warden has two armor plates and pulses every nine seconds to recall exposed shadows. Use the west link in person to strip the armor and stun the Warden for seven seconds, or break the plates with gunfire. Defeat the Warden before escorting Dr Sen. Go south through the gates to bring everyone to the green square.
+
+### Costs and consequences
+
+A living possession adds 25 corruption, a fallen guard 32, a nine-second clone 14 and a blink 12. Each clone or blink spends one shadow interaction. At 50% nearby guards sense a detached shadow. Shelter in the outer portion of a guard's cast shadow. At 75% the link briefly resists motion every five seconds. At 100% your shadow separates and pursues your body after a two-second head start. Return to extraction to stabilize. Evacuating a civilian removes 18 points. Full rescues can end with Daybreak, Afterimage or The Other Side.
+
+### Equipment and progression
+
+Choose between using a fallen guard as a host and taking the pistol. Each gun starts with a six-round magazine and one spare. J or click fires and R reloads. In guard mode Space also fires. Reloading takes 1.4 seconds. Weapon pickup consumes that guard's control opportunity.
+
+Partial rescues create local checkpoints at extraction. Continue restores saved rescues, patrol positions, ammunition, lives, elapsed time, corruption and route access. Temporary effects reset. Refreshing loses progress since the checkpoint. Each additional civilian in a mission's best record earns 100 XP. Choose one skill in Skills & settings. Reach extends detachments to 40 seconds. Quick Hands reloads in 0.72 seconds. Calm cuts each corruption increase by six. Settings also offer ESDF controls, look sensitivity and three resolution presets.
+
+Sound is optional. It mixes an original 12-second instrumental loop with gameplay effects. Radio speech depends on the browser's speech synthesis support. The game uses procedural, articulated Three.js characters and real-time camera introductions. Press Space to skip.

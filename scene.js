@@ -186,7 +186,7 @@ function human(type, id = 0) {
   ])
   oval(body, skin, 0, 1.485, 0, 0.148, 0.195, 0.156)
   // A separate head pivot keeps the gaze independent of the shoulders.
-  const head = new T.Group()
+  const head = new T.Bone()
   body.add(head)
   head.position.y = 1.5
   const face = (c, x, y, z, w, h, d) => oval(head, c, x, y, z, w, h, d)
@@ -322,6 +322,26 @@ function human(type, id = 0) {
     part(head, leather, -0.076, 0.084, 0.108, 0.052, 0.01, 0.014)
     face(trim, -0.047, 0.084, 0.111, 0.029, 0.019, 0.02)
   }
+  const visor = new T.Group()
+  if (guard && id === 8) {
+    head.add(visor)
+    part(visor, '#19222d', 0, 0.129, 0.098, 0.222, 0.083, 0.063)
+    part(visor, '!#fa4346', 0, 0.134, 0.132, 0.188, 0.015, 0.009)
+    part(visor, '#323849', 0, 0.065, 0.109, 0.107, 0.083, 0.067)
+    for (const sign of [-1, 1])
+      part(
+        visor,
+        '#100f16',
+        sign * 0.061,
+        0.062,
+        0.125,
+        0.04,
+        0.052,
+        0.048,
+        cyl,
+      )
+    batch(visor)
+  }
   batch(head)
   if (hero || shadow) {
     // Zipper, stitched shoulder panels, utility belt and a folded neck wrap.
@@ -455,8 +475,8 @@ function human(type, id = 0) {
   for (let i = 0; i < 4; i++) {
     const leg = i < 2,
       s = i % 2 ? 1 : -1,
-      upper = new T.Group(),
-      lower = new T.Group()
+      upper = new T.Bone(),
+      lower = new T.Bone()
     body.add(upper)
     upper.add(lower)
     upper.position.set(s * (leg ? 0.096 : 0.219), leg ? 0.927 : 1.374, 0)
@@ -498,7 +518,7 @@ function human(type, id = 0) {
     )
     let ankle
     if (leg) {
-      ankle = new T.Group()
+      ankle = new T.Bone()
       lower.add(ankle)
       ankle.position.y = -0.397
       oval(ankle, leather, 0, 0, 0, 0.149, 0.177, 0.171)
@@ -577,7 +597,7 @@ function human(type, id = 0) {
       part(knife, '#53676f', 0.006, -0.171, 0.006, 0.006, 0.127, 0.002)
       batch(knife)
     }
-    if (guard && !leg && s === -1) {
+    if ((guard || hero) && !leg && s === -1) {
       gun = new T.Group()
       lower.add(gun)
       gun.position.set(0, -0.315, 0.02)
@@ -608,7 +628,7 @@ function human(type, id = 0) {
   }
   batch(body)
   // Pivot the torso at the waist independently from the stride.
-  const spine = new T.Group()
+  const spine = new T.Bone()
   spine.position.y = 0.96
   for (const child of [...body.children]) {
     if (joints.some((j) => j.leg && j.upper === child)) continue
@@ -724,12 +744,22 @@ function human(type, id = 0) {
       body.rotation.z = fall * fall * (3 - 2 * fall) * 1.53 + 0.035 * wave
       body.rotation.x += 0.32 * impact
       body.position.y -= 0.18 * impact + 0.21 * buckle + 0.055 * reach
-      if (guard) {
+      if (hero) {
+        gun.visible = !!p.armed && !p.attack
+        blade.visible = !gun.visible
+      }
+      if (guard || gun?.visible) {
         const arm = joints[2]
         const kick = p.firing ? Math.max(0, 1 - p.shotAge * 4) : 0
         arm.upper.rotation.x =
           (p.firing ? -1.32 : -0.48 - 0.12 * wave) - kick * 0.22 + fall * 0.92
         arm.lower.rotation.x = p.firing ? -0.25 : -0.68
+        if (p.loading) {
+          arm.upper.rotation.x = -0.36
+          arm.lower.rotation.x = -1.36
+          joints[3].upper.rotation.x = -0.82
+          joints[3].lower.rotation.x = -0.94
+        }
         gun.rotation.x = 1.57
       }
       body.position.y += fall * 0.18
@@ -766,8 +796,15 @@ function human(type, id = 0) {
             fall * 0.42 + 0.61 * buckle + reach * (s < 0 ? 0.48 : 0.04)
         }
       }
+      if (p.punch) {
+        const drive = Math.sin((Math.PI * p.punch) / 0.36)
+        joints[3].upper.rotation.x -= drive * 1.56
+        body.rotation.y -= drive * 0.34
+        body.position.z += drive * 0.18
+      }
       const alive = !p.dead && !p.attack && !p.preview
       insignia.visible = !!p.commander
+      visor.visible = !!p.boss
       const breath = alive
         ? Math.sin(t * 2.55 + id) * (0.012 + 0.015 * sprint)
         : 0
@@ -818,7 +855,7 @@ class ImpactEffects {
     this.tmp = new T.Object3D()
     scene.add(this.drops, this.pools, this.light)
   }
-  draw(m, guards, f) {
+  draw(m, guards, f, hero) {
     const death = m.death,
       age = death?.age ?? Infinity
     const shot = death ? null : m.counter || m.shot
@@ -829,7 +866,9 @@ class ImpactEffects {
     this.flash.visible = this.tracer.visible = shotAge < 0.135
     if (this.flash.visible) {
       const muzzle =
-        guards[m.guards.indexOf(shot?.shooter || death.shooter)].muzzle
+        shot?.shooter === m.body
+          ? hero.muzzle
+          : guards[m.guards.indexOf(shot?.shooter || death.shooter)].muzzle
       const from = muzzle.getWorldPosition(this.flash.position)
       const target = shot?.hit || m.body
       const hit = new T.Vector3(target.x, 1.19 + (target.y || 0), target.z)
@@ -1176,6 +1215,167 @@ function castShadow() {
   return { o, ink }
 }
 
+function frontier(g, f, walls, texture) {
+  const slab = (...args) => part(g, ...args)
+  const tint = ['!#a9efbc', '!#ffb775', '!#97ece6', '!#d994ff'][f - 5]
+  const steel = '#263546'
+  slab(
+    new T.MeshStandardMaterial({
+      map: texture,
+      color: ['#455d4d', '#88755e', '#91b4b5', '#45506b'][f - 5],
+    }),
+    0,
+    -0.12,
+    4,
+    48,
+    0.24,
+    44,
+  )
+  // Uneven branch tips with a high, open canopy along the playable trail.
+  const crowns = Array.from({ length: 4 }, (_, layer) => {
+    const geo = new T.ConeGeometry(0.5, 1, 24, 2, true)
+    const v = geo.attributes.position
+    for (let k = 0; k < v.count; k++) {
+      const angle = Math.atan2(v.getX(k), v.getZ(k))
+      const r =
+        1 + 0.15 * Math.cos(angle * 12) + 0.1 * Math.sin(angle * 5 + layer)
+      v.setXYZ(
+        k,
+        v.getX(k) * r,
+        v.getY(k) + 0.16 * Math.cos(angle * 12) * (0.5 - v.getY(k)),
+        v.getZ(k) * r,
+      )
+    }
+    geo.computeVertexNormals()
+    return geo
+  })
+  function pine(x, z, h) {
+    slab('#48362a', x, h * 0.375, z, 0.68, h * 0.75, 0.68, cyl)
+    const trail = Math.abs(x) < 17 && z >= -12 && z < 22
+    for (let j = 0; j < 4; j++) {
+      const w = h * (0.51 - j * 0.08)
+      const crown = slab(
+        ['#162f2b', '#26463b', '#285043', '#345f4a'][j],
+        x,
+        h * ((trail ? 0.61 : 0.46) + j * 0.115),
+        z,
+        w,
+        h * 0.37,
+        w,
+        crowns[j],
+      )
+      crown.rotation.y = x + z + j * 0.83
+    }
+    if (trail)
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.047
+        const branch = slab(
+          '#574234',
+          x + 0.4 * Math.sin(a),
+          h * 0.47 + j * 0.14,
+          z + 0.4 * Math.cos(a),
+          0.085,
+          0.075,
+          1.3,
+        )
+        branch.rotation.order = 'YXZ'
+        branch.rotation.set(-0.23, a, 0)
+      }
+  }
+  if (f === 5) {
+    for (let j = 0; j < 24; j++)
+      for (const side of [-1, 1]) {
+        pine(
+          side * (21 + Math.cos(j) * 1.2),
+          j * 2 - 16,
+          6 + 3 * Math.sin(j * 31),
+        )
+        pine(j * 2 - 22, side * 23 + 6, 7 + 2 * Math.cos(j))
+      }
+    for (let j = 0; j < 160; j++) {
+      const x = Math.sin(j * 77) * 18,
+        z = Math.cos(j * 19) * 17 + 4
+      if (Math.abs(x) > 1.3)
+        for (let k = -1; k < 2; k++)
+          slab('#527556', x + 0.09 * k, 0.11, z, 0.04, 0.28, 0.035).rotation.z =
+            -0.48 * k
+      if (j % 13 === 0) slab('#465052', x, 0.035, z, 0.58, 0.36, 0.48, ball)
+    }
+    for (const side of [-1, 1])
+      slab('!#70f8bc', side * 2.6, 0.04, 21, 0.08, 0.04, 5)
+  } else {
+    for (let z = -11; z < 24; z += 4) {
+      slab(steel, 0, 0.008, z, 30, 0.012, 0.038)
+      for (const side of [-1, 1]) {
+        slab(steel, side * 14.6, 2.7, z, 0.45, 5.4, 0.55)
+        slab(tint, side * 14.32, 2.5, z, 0.05, 3.2, 0.08)
+        slab(tint, side * 3, 0.022, z, 0.12, 0.02, 1.6)
+        if (f === 6) {
+          slab(steel, side * 12.7, 4.8, z, 0.15, 2.2, 0.16)
+          slab('#ad5241', side * 12.1, 5.4, z, 1.2, 0.65, 0.05)
+        }
+      }
+      if (f !== 6) {
+        slab(steel, 0, 5, z, 30, 0.4, 0.6)
+        slab(tint, 0, 4.78, z, 5, 0.06, 0.26)
+      }
+    }
+    if (f !== 6) slab('#2a3646', 0, 5.5, 4, 31, 0.35, 42)
+    for (const z of [-12, 23]) slab(steel, 0, 2.55, z, 32, 5.1, 0.35)
+  }
+  for (const b of walls) {
+    const { x, z, w, d, type } = b
+    if (type === 'pine') {
+      pine(x, z, 7 + Math.sin(z))
+      continue
+    }
+    if (type === 'bed') {
+      slab(steel, x, 0.44, z, w, 0.25, d)
+      slab('#c3d8ce', x, 0.69, z, w, 0.26, d)
+      slab('#347e83', x - 0.41, 0.84, z, 1.6, 0.12, d)
+      slab('#eeeddf', x + 0.82, 0.91, z, 0.57, 0.2, 1.13, ball)
+      for (const a of [-1, 1]) slab(steel, x + a * 1.13, 0.45, z, 0.08, 0.91, d)
+      slab(steel, x + 1, 1.22, z - 0.61, 0.04, 2.45, 0.05)
+      slab('#8aaba9', x + 1, 2.12, z - 0.61, 0.26, 0.46, 0.14)
+    } else if (type === 'pod') {
+      slab('#465c83', x, 1.55, z, 1.53, 3.1, 1.53, cyl)
+      for (const h of [0.3, 1.32, 2.7])
+        slab(tint, x, h, z, 1.68, 0.095, 1.68, cyl)
+      slab(steel, x, 0.2, z, w, 0.4, d)
+      slab(steel, x, 3.15, z, w, 0.4, d)
+    } else {
+      const h = type === 'wall' ? 5 : type === 'bunker' ? 2.45 : 1.45
+      slab(type === 'bunker' ? '#6a6857' : steel, x, h / 2, z, w, h, d)
+      for (const side of [-1, 1]) {
+        slab('#14212b', x, h * 0.72, z + side * d * 0.51, w * 0.89, 0.31, 0.06)
+        slab(tint, x, h * 0.72, z + side * d * 0.54, w * 0.65, 0.05, 0.02)
+      }
+    }
+  }
+  for (const a of sites.filter((a) => a.f === f)) {
+    if (a.type === 'core') {
+      slab(steel, a.x, 1, a.z, 1, 2, 0.8)
+      slab('!#ff5362', a.x, 1.65, a.z, 1.07, 0.43, 0.96)
+    } else {
+      for (const sign of [-1, 1])
+        slab(tint, a.x + sign * 1.53, 1.72, a.z, 0.15, 3.44, 0.19)
+      slab(tint, a.x, 3.44, a.z, 3.21, 0.11, 0.2)
+      for (let j = 0; j < 3; j++)
+        slab(
+          tint,
+          a.x,
+          0.05,
+          a.z + (a.to > f ? 1 : -1) * j * 0.47,
+          1.65 - 0.28 * j,
+          0.03,
+          0.13,
+        )
+    }
+  }
+  batch(g)
+  return g
+}
+
 export class View {
   constructor() {
     this.renderer = new T.WebGLRenderer({
@@ -1275,9 +1475,11 @@ export class View {
     })
     part(this.beam, glow, 0, 0.28, 0, 9.6, 0.55, 0.12)
     const texture = groundTexture()
+    this.terrainTexture = texture
     this.levels = floors.map((walls, f) => {
       const g = new T.Group()
       this.scene.add(g)
+      if (f >= 5) return g
       if (f > 2) return district(g, f, walls, texture)
       const floor = new T.MeshStandardMaterial({
         map: texture,
@@ -1432,6 +1634,10 @@ export class View {
     this.effects = new ImpactEffects(this.scene)
     this.human = human('player')
     this.spirit = human('shadow')
+    this.double = human('shadow')
+    this.enemy = human('shadow')
+    this.enemy.root.scale.setScalar(1.16)
+    this.scene.add(this.double.root, this.enemy.root)
     this.guards = Array.from({ length: 9 }, (_, i) => human('guard', i))
     this.civs = Array.from({ length: 3 }, (_, i) => human('civil', i))
     for (const a of [this.human, this.spirit, ...this.guards, ...this.civs])
@@ -1576,6 +1782,8 @@ export class View {
       f = p.f,
       s = m.detached,
       c = this.camera
+    if (f >= 5 && !this.levels[f].children.length)
+      frontier(this.levels[f], f, floors[f], this.terrainTexture)
     this.levels.forEach((v, i) => (v.visible = f === i))
     this.hatches.forEach((pair, i) =>
       pair.forEach((h) => (h.visible = i === f && m.access.has(i))),
@@ -1583,7 +1791,7 @@ export class View {
     const indoors =
       f === 3 &&
       homes.some((h) => Math.abs(p.x - h.x) < 4.5 && Math.abs(p.z - h.z) < 3)
-    this.rain.visible = (f === 0 && p.z > 11) || (m.city && !indoors)
+    this.rain.visible = f === 5 || (f === 0 && p.z > 11) || (m.city && !indoors)
     this.rain.position.y = -((t * 7) % 9)
     this.light.position.set(
       m.city ? 3 : f ? 7 : -7,
@@ -1614,19 +1822,34 @@ export class View {
     this.beam.position.z = m.sweep
     this.human.root.visible = m.body.f === f
     this.human.pose(
-      m.death ? { ...m.body, fall: m.death.age } : m.body,
+      m.death
+        ? { ...m.body, fall: m.death.age }
+        : m.armed && !s
+          ? {
+              ...m.body,
+              armed: true,
+              controlled: true,
+              firing: !m.body.attack,
+              shotAge: m.shot?.shooter === m.body ? m.time - m.shot.time : 1,
+            }
+          : m.body,
       t,
       (!s && m.walking) || !!m.command,
       s || m.crouch,
     )
     this.spirit.root.visible = s && !m.puppet && !m.host
     this.spirit.pose(m.player, t, m.walking)
+    this.double.root.visible = !!m.clone && m.clone.f === f && !menu
+    if (m.clone) this.double.pose(m.clone, t, false)
+    this.enemy.root.visible = !!m.rogue && m.rogue.f === f && !menu
+    if (m.rogue) this.enemy.pose(m.rogue, t, true)
     this.walkers.forEach((w, i) => {
       w.root.visible = !menu && f === 3
       if (f === 3) w.pose(m.walkers[i], t + i, true)
     })
     this.guards.forEach((o, i) => {
       const a = m.guards[i]
+      o.root.scale.setScalar(a.boss ? 1.25 : 1)
       o.root.visible = !menu && a.f === f
       const { o: shade, ink } = this.casts[i]
       shade.visible = o.root.visible && !a.dead && a !== m.puppet
@@ -1774,7 +1997,12 @@ export class View {
       )
       this.human.root.visible = true
     }
-    this.effects.draw(m, this.guards, f)
+    if (!menu && m.intro > 0) {
+      const u = m.intro / 5
+      c.position.set(p.x + u * 6, 2.8 + u * 6, p.z + 4 - u * 12)
+      c.lookAt(p.x, 1.3, p.z - 1)
+    }
+    this.effects.draw(m, this.guards, f, this.human)
     this.renderer.render(this.scene, c)
   }
   project(p, y = 2.3) {

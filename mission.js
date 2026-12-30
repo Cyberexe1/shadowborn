@@ -173,6 +173,56 @@ sites.push(
   { ...point(-2, 17, 3), type: 'lights', name: 'Street relay' },
   { ...point(8, 7, 3), type: 'lure', name: 'Car alarm' },
 )
+rooms.push('Pine Ridge', 'Fort Nine', 'Mercy Ward', 'Deep Lab')
+export const finalRoutes = [
+  [-5, 14, -5, 1, 5],
+  [7, -7, 7, 9, 5],
+  [-3, 11, -3, -7, 6],
+  [11, -6, 11, 9, 6],
+  [-11, 12, -11, -7, 7],
+  [4, -7, 4, 12, 7],
+  [-13, 12, -13, -7, 8],
+  [12, -8, 12, 10, 8],
+  [0, -8, 0, 5, 8],
+]
+for (let f = 5; f <= 8; f++) {
+  const terrain = []
+  const add = (x, z, w, d, type) => terrain.push(block(f, x, z, w, d, type))
+  for (const sign of [-1, 1]) {
+    if (f === 5) {
+      for (let i = 0; i < 11; i++)
+        add(sign * (i % 2 ? 9.8 : 14.7), -10 + i * 3, 1, 1, 'pine')
+      for (const z of [-6, 4, 12]) add(sign * 2.5, z, 1, 1, 'pine')
+    } else {
+      for (const z of [-5, 6, 14])
+        add(
+          sign * (f === 7 ? 7 : 6.8),
+          z,
+          f === 6 ? 4 : 2.5,
+          1.55,
+          f === 6 ? 'bunker' : f === 7 ? 'bed' : 'pod',
+        )
+      add(sign * 15, 4, 0.45, 29, 'wall')
+      add(sign * 1.9, 10, 1.5, 2, 'crate')
+    }
+  }
+  floors.push(terrain)
+  if (f < 8)
+    sites.push({
+      ...point(0, -10, f),
+      type: 'gate',
+      to: f + 1,
+      name: rooms[f + 1],
+    })
+  if (f > 5)
+    sites.push({
+      ...point(0, 20, f),
+      type: 'gate',
+      to: f - 1,
+      name: rooms[f - 1],
+    })
+}
+sites.push({ ...point(-9, 1, 8), type: 'core', name: 'Warden link' })
 export const notes = [
   'Intake log • “Mira hid in the northwest records bay.”',
   'Lab log • “Dev is waiting by the southeast emergency lift.”',
@@ -185,6 +235,9 @@ export const passages = [
   ['Archive tunnel', [-12, 6], [12, -6]],
   ['Storm drain', [-2, 19], [-11, -8]],
   ['Cable car', [-12, 12], [10, -6]],
+  ...['Ranger cut', 'Supply duct', 'Service lift', 'Coolant tunnel'].map(
+    (n) => [n, [-3, 17], [3, -8]],
+  ),
 ].map(([name, ...ends], f) =>
   ends.map(([x, z], side) => ({
     ...point(x, z, f),
@@ -264,6 +317,14 @@ function searchRoute(start, end) {
 }
 export class Mission {
   constructor(lockdown = false, lethal = true) {
+    this.finale = lockdown === 'end'
+    this.corruption = 0
+    this.rogue = null
+    this.clone = null
+    this.pulseAt = 0
+    this.armed = false
+    this.perk = ''
+    this.checkpoint = 0
     this.intel = []
     this.access = new Set()
     this.lethal = lethal
@@ -329,18 +390,40 @@ export class Mission {
         }),
       )
     }
-    const patrols = this.city
-      ? cityRoutes
-      : lockdown
-        ? routes
-            .with(3, [-13, 6, -7, 6])
-            .with(5, [9, -5, 14, -5])
-            .with(6, [-12, -6, -8, -6])
-        : routes
+    if (this.finale) {
+      this.body.f = this.exit.f = 5
+      this.unlocked = Array(9).fill(true)
+      this.civs = [point(-10, 3, 6), point(10, 1, 7), point(8, -3, 8)].map(
+        (p, i) => ({
+          ...p,
+          name: ['Jai', 'Anya', 'Dr Sen'][i],
+          known: true,
+          state: 'waiting',
+        }),
+      )
+    }
+    const patrols = this.finale
+      ? finalRoutes
+      : this.city
+        ? cityRoutes
+        : lockdown
+          ? routes
+              .with(3, [-13, 6, -7, 6])
+              .with(5, [9, -5, 14, -5])
+              .with(6, [-12, -6, -8, -6])
+          : routes
     this.guards = patrols.map(([x, z, a, b, f], i) => ({
       serial: i,
-      commander: this.city ? i === 1 || i === 7 : i % 3 === 1,
-      hunter: this.city && (i === 1 || i === 6),
+      boss: this.finale && i === 8,
+      armor: this.finale && i === 8 ? 2 : 0,
+      commander: this.finale
+        ? [1, 3, 5, 8].includes(i)
+        : this.city
+          ? i === 1 || i === 7
+          : i % 3 === 1,
+      hunter: this.finale
+        ? i === 5 || i === 8
+        : this.city && (i === 1 || i === 6),
       ...point(x, z, f ?? Math.floor(i / 3)),
       path: [
         point(x, z, f ?? Math.floor(i / 3)),
@@ -363,7 +446,7 @@ export class Mission {
     this.puppet = null
     this.timer = 0
     this.heat = 0
-    this.dark = [0, 0, 0, 0, 0]
+    this.dark = Array(floors.length).fill(0)
     this.time = 0
     this.outcome = ''
     this.known = new Set()
@@ -380,6 +463,210 @@ export class Mission {
     this.walking = false
     this.lures = [null, null, null]
     this.ping = 0
+  }
+  snapshot() {
+    // Checkpoints are always taken at extraction. Persist data, never active object references.
+    return {
+      v: 1,
+      safe: this.civs.map((c) => c.state === 'safe'),
+      intel: this.intel.map((i) => callSigns.indexOf(i.name)),
+      guards: this.guards.map((g) => [
+        g.dead || false,
+        !!g.spent,
+        g.armor,
+        g.x,
+        g.z,
+        g.f,
+        g.yaw,
+      ]),
+      stats: [
+        this.time,
+        this.deadline,
+        this.charges,
+        this.lives,
+        this.corruption,
+        this.body.mag || 0,
+        this.body.reserve || 0,
+        this.calls,
+        this.discoveries,
+      ],
+      flags: [this.swapped, this.radioUsed, this.possessed, this.armed],
+      unlocked: this.unlocked,
+    }
+  }
+  restore(data) {
+    if (
+      data?.v !== 1 ||
+      data.guards.length !== 9 ||
+      data.safe.length !== 3 ||
+      !data.stats.every(Number.isFinite)
+    )
+      throw Error('Checkpoint incompatible')
+    const [
+      time,
+      deadline,
+      charges,
+      lives,
+      corruption,
+      mag,
+      reserve,
+      calls,
+      discoveries,
+    ] = data.stats
+    Object.assign(this, {
+      time,
+      deadline,
+      charges,
+      lives,
+      corruption,
+      calls,
+      discoveries,
+      unlocked: data.unlocked.map(Boolean),
+      invulnerable: 3,
+    })
+    ;[this.swapped, this.radioUsed, this.possessed, this.armed] =
+      data.flags.map(Boolean)
+    Object.assign(this.body, { mag, reserve })
+    this.guards.forEach((g, i) => {
+      const [dead, spent, armor, x, z, f, yaw] = data.guards[i]
+      if (![armor, x, z, f, yaw].every(Number.isFinite) || f !== g.f)
+        throw Error('Invalid guard')
+      Object.assign(g, { dead, spent, armor, x, z, f, yaw, deadAt: time - 3 })
+    })
+    this.civs.forEach((c, i) => {
+      if (data.safe[i]) c.state = 'safe'
+    })
+    for (const id of data.intel.slice().reverse())
+      this.recoverIntel(this.guards[id])
+    if (this.airRaid && this.unlocked[3])
+      for (const c of this.civs) c.known = true
+    this.checkpoint = this.safe
+  }
+  melee() {
+    if (
+      this.detached ||
+      this.body.attack ||
+      this.air ||
+      this.time < (this.nextMelee || 0)
+    )
+      return false
+    const g = this.guards.find(
+      (a) =>
+        !a.dead && !a.armor && dist(this.body, a) < 1.7 && clear(this.body, a),
+    )
+    if (!g) return false
+    this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
+    this.body.punch = 0.36
+    this.nextMelee = this.time + 4
+    g.freeze = 1.8
+    this.noise(this.body, 5, 'Struggle')
+    this.say('Stunned • Move behind or escape', 1.5)
+    return true
+  }
+  get ending() {
+    return this.corruption >= 75
+      ? 'The Other Side • Your shadow takes your place on the transport.'
+      : this.corruption >= 50
+        ? 'Afterimage • You return, but the shadow keeps moving.'
+        : 'Daybreak • The survivors see a single shadow at your feet.'
+  }
+  taint(n) {
+    this.corruption = clamp(
+      this.corruption + n - (n > 0 && this.perk === 'calm' ? 6 : 0),
+      0,
+      100,
+    )
+    if (this.corruption < 100) {
+      this.rogue = null
+      return
+    }
+    if (!this.rogue) {
+      if (this.detached) this.recall()
+      this.rogue = {
+        ...point(this.body.x, this.body.z, this.body.f),
+        born: this.time,
+        yaw: 0,
+      }
+      this.say('Shadow severed • Run to extraction or rescue someone', 4)
+    }
+  }
+  decoy() {
+    if (
+      !this.detached ||
+      this.puppet ||
+      this.host ||
+      !this.uses ||
+      solid(this.player)
+    )
+      return false
+    this.uses--
+    this.clone = { ...this.player, until: this.time + 9 }
+    this.lures[this.player.f] = this.clone
+    this.taint(14)
+    return true
+  }
+  blink(yaw) {
+    if (!this.detached || this.host || this.puppet || !this.uses) return false
+    const p = this.player
+    let q
+    for (let i = 1; i <= 24; i++) {
+      const next = point(
+        p.x + (Math.sin(yaw) * i) / 4,
+        p.z - (Math.cos(yaw) * i) / 4,
+        p.f,
+      )
+      if (solid(next, true)) break
+      if (!solid(next)) q = next
+    }
+    if (!q) return false
+    Object.assign(p, q)
+    this.uses--
+    this.taint(12)
+    return true
+  }
+  get concealed() {
+    return (
+      this.detached &&
+      !this.host &&
+      !this.puppet &&
+      this.guards.some(
+        (g) => dist(g, this.player) > 0.65 && touches(g, this.player),
+      )
+    )
+  }
+  updatePowers(dt) {
+    const p = this.gunner
+    if (p?.loading) {
+      p.loading = Math.max(0, p.loading - dt)
+      if (!p.loading) {
+        const n = Math.min(6 - p.mag, p.reserve)
+        p.mag += n
+        p.reserve -= n
+      }
+    }
+    if (this.clone?.until <= this.time) this.clone = null
+    if (this.rogue) {
+      const r = this.rogue,
+        b = this.body
+      if (r.f !== b.f) {
+        Object.assign(r, point(b.x, b.z, b.f))
+        r.born = this.time
+      }
+      if (this.time - r.born > 2) {
+        if (dist(b, this.exit) < 2.7) {
+          this.taint(-35)
+          this.say('Link stabilized')
+          return
+        }
+        r.yaw = Math.atan2(b.x - r.x, b.z - r.z)
+        r.x += Math.sin(r.yaw) * dt * 2.7
+        r.z += Math.cos(r.yaw) * dt * 2.7
+        if (dist(r, b) < 0.68) {
+          this.taint(-40)
+          this.shoot(null, 0)
+        }
+      }
+    }
   }
   get sweep() {
     return 5.7 + 2.7 * Math.sin(this.time * 0.95)
@@ -445,13 +732,14 @@ export class Mission {
     this.player = { ...this.body }
     this.charges--
     this.known.clear()
-    this.left = 30
+    this.left = this.perk === 'reach' ? 40 : 30
     this.scans = 5
     this.uses = 2
     this.say('F scans • Enter a violet shadow and press R to control')
   }
   recall() {
     if (this.host) {
+      this.host.loading = 0
       for (const g of this.guards) {
         g.engaged = false
         g.aim = 0
@@ -668,13 +956,16 @@ export class Mission {
     this.left = 60
     this.shot = null
     this.command = null
+    g.mag ??= 6
+    g.reserve ??= 6
     this.recoverIntel(g)
+    this.taint(32)
     return true
   }
   // Prefer the patrol closest to firing, then the nearest visible target.
   focusTarget() {
-    if (!this.host) return null
-    const p = this.host
+    if (!this.gunner) return null
+    const p = this.gunner
     return (
       this.guards
         .filter((g) => !g.dead && dist(p, g) <= 24 && clear(p, g))
@@ -684,8 +975,8 @@ export class Mission {
     )
   }
   aimTarget(yaw) {
-    if (!this.host) return null
-    const p = this.host
+    if (!this.gunner) return null
+    const p = this.gunner
     let best = null,
       score = Infinity
     for (const g of this.guards) {
@@ -704,16 +995,42 @@ export class Mission {
     }
     return best
   }
+  get gunner() {
+    return this.host || (!this.detached && this.armed ? this.body : null)
+  }
+  loot() {
+    const g = this.fallenTarget()
+    if (!g || g.looted) return this.say('Stand near an unused fallen guard')
+    g.spent = g.looted = true
+    this.armed = true
+    this.body.mag ??= 6
+    this.body.reserve = Math.min(30, (this.body.reserve || 0) + 6)
+    this.say('Pistol taken • J fire • R reload')
+  }
+  reload() {
+    const p = this.gunner
+    if (!p || p.loading || !p.reserve || p.mag >= 6) return false
+    p.loading = this.perk === 'quick' ? 0.72 : 1.4
+    return true
+  }
   fire(yaw) {
     if (
-      !this.host ||
+      !this.gunner ||
+      this.counter ||
+      this.body.attack ||
+      this.gunner.loading ||
       this.death ||
       this.outcome ||
       (this.shot && this.time - this.shot.time < 0.32)
     )
       return false
-    const p = this.host,
+    const p = this.gunner,
       target = this.aimTarget(yaw)
+    if (!p.mag) {
+      this.say(p.reserve ? 'Empty • R reload' : 'Out of ammunition')
+      return false
+    }
+    p.mag--
     let hit = target
     if (!hit) {
       hit = point(p.x, p.z, p.f)
@@ -729,11 +1046,15 @@ export class Mission {
     }
     p.yaw = Math.atan2(hit.x - p.x, hit.z - p.z)
     this.shot = { shooter: p, time: this.time, hit }
-    if (target) {
+    if (target?.armor) {
+      target.armor--
+      this.say(target.armor ? 'Plate broken' : 'Warden exposed')
+    } else if (target) {
       this.defeat(target, 'pistol')
       this.say('Patrol down', 1)
     }
     this.noise(p, 14, 'Gunshot')
+    if (!this.host) return true
     // Only patrols that can identify the shooter return fire. Witnesses
     // with sight of just the victim investigate the impact instead.
     for (const g of this.guards) {
@@ -830,7 +1151,8 @@ export class Mission {
   respawn() {
     if (!this.restartDue || !this.lives) return false
     this.death = null
-    this.body = this.player = { ...spawn(), f: this.city ? 3 : 0, yaw: Math.PI }
+    this.armed = false
+    this.body = this.player = { ...spawn(), f: this.exit.f, yaw: Math.PI }
     this.heat = this.air = this.alarm = 0
     this.trail = []
     this.shot = this.pulse = this.report = null
@@ -854,6 +1176,10 @@ export class Mission {
           : 'Move close behind a patrol',
         1.3,
       )
+      return false
+    }
+    if (g.armor) {
+      this.say('Armored • Disable the west link or shoot twice')
       return false
     }
     this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
@@ -884,6 +1210,7 @@ export class Mission {
     g.alert = 0
     this.say('Guard controlled • E orders a stand-down • R releases.')
     this.recoverCodes(false)
+    this.taint(25)
   }
   exchange() {
     if (this.host) return false
@@ -926,7 +1253,7 @@ export class Mission {
   }
   memory() {
     if (this.host) return false
-    if (this.city)
+    if (this.city || this.finale)
       return this.say('F scans houses and rooftops while detached.')
     if (!this.detached || this.puppet)
       return this.say('Detach before reading memories.')
@@ -970,6 +1297,32 @@ export class Mission {
     const t = this.target()
     if (!t) return this.say('Move closer to a marker. Open the map with Tab.')
     const p = this.player
+    if (t.type === 'core') {
+      if (this.detached) return this.say('Return in person to sever the link')
+      this.guards[8].armor = 0
+      this.guards[8].freeze = 7
+      return this.say('Warden exposed • Seven seconds to strike', 4)
+    }
+    if (t.type === 'gate') {
+      Object.assign(p, point(0, t.to > p.f ? 16 : -6, t.to))
+      if (!this.detached) {
+        this.trail = []
+        for (const c of this.team)
+          Object.assign(c, point(p.x, p.z, p.f), { steps: 0 })
+      }
+      return this.say(
+        rooms[p.f] +
+          ' • ' +
+          (p.f === 8
+            ? 'Sen: Cut the west link to stun the Warden.'
+            : p.f === 7
+              ? 'Anya: The lab is below us.'
+              : p.f === 6
+                ? 'Jai: I saw them take the doctor north.'
+                : 'Return to the extraction square.'),
+        4,
+      )
+    }
     if (t.type === 'passage') {
       const dest = passages[p.f][1 - t.side]
       if (this.guards.some((a) => !a.dead && dist(a, dest) < 1.3))
@@ -1002,6 +1355,8 @@ export class Mission {
       return this.memory()
     }
     if (t.type === 'civilian') {
+      if (this.finale && t.ref.f === 8 && !this.guards[8].dead)
+        return this.say('Defeat the Warden first • Link on the west side')
       t.ref.known = true
       if (this.airRaid && !this.unlocked[p.f])
         return this.say(
@@ -1078,6 +1433,37 @@ export class Mission {
     if (this.lockdown && this.remaining <= 0) {
       this.outcome = 'Lockdown'
       return
+    }
+    if (
+      this.finale &&
+      this.actor.f === 8 &&
+      this.guards[8].armor &&
+      !this.guards[8].dead
+    ) {
+      const w = this.guards[8]
+      if (!this.pulseAt) this.pulseAt = this.time + 9
+      if (this.time >= this.pulseAt) {
+        this.pulseAt = this.time + 9
+        if (this.detached && !this.concealed) {
+          this.recall()
+          this.say('Warden pulse • Shadow recalled')
+        } else if (dist(this.body, w) < 8 && clear(this.body, w))
+          this.investigate(w, this.body, 'Pulse', 4)
+      }
+    } else this.pulseAt = 0
+    this.body.punch = Math.max(0, (this.body.punch || 0) - dt)
+    this.updatePowers(dt)
+    if (this.death) return
+    if (
+      this.detached &&
+      !this.host &&
+      !this.puppet &&
+      this.corruption >= 75 &&
+      this.time % 5 < 0.45 &&
+      !this.concealed
+    ) {
+      dx = dz = 0
+      this.say('Shadow resisting', 0.45)
     }
     this.noteTime -= dt
     this.ping -= dt
@@ -1181,6 +1567,8 @@ export class Mission {
         c.z += (q.z - c.z) * k
       })
       if (dist(b, this.exit) < 2.7 && this.team.length) {
+        this.taint(-18 * this.team.length)
+        this.checkpoint++
         for (const c of this.team) c.state = 'safe'
         this.say('Evacuated • ' + this.safe + ' / 3 safe')
         if (this.safe === 3) this.outcome = 'All signals home'
@@ -1200,8 +1588,8 @@ export class Mission {
     })
     const sheltered =
       this.invulnerable > 0 ||
-      (this.city &&
-        b.f === 3 &&
+      ((this.city || this.finale) &&
+        b.f === this.exit.f &&
         Math.abs(b.x) <= 2.5 &&
         Math.abs(b.z - 21) <= 2.5)
     const drone = this.drone(b.f)
@@ -1274,7 +1662,8 @@ export class Mission {
       }
       const l = this.lures[g.f]
       const hunt =
-        g.hunter &&
+        (g.hunter || this.corruption >= 50) &&
+        !this.concealed &&
         !this.host &&
         this.detached &&
         !this.puppet &&
