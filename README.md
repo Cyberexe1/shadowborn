@@ -120,3 +120,12 @@ Sound is optional. It mixes an original 12-second instrumental loop with gamepla
 Each operation opens with an eight-second radio exchange. Skip with Space or the on-screen button. The mission clock starts after the exchange. The reduced-motion preference holds both camera shots still. Each complete evacuation leads into the next chapter, while corruption determines the ending.
 
 The original stylized characters use a skinned mesh with animated bones. Walking, sprinting, strafing and crouching use a distance-driven stride and a two-link leg solver in `motion.js`. Levels are built on first entry and reused. Run `npm test` for the mission and gait tests.
+
+### Patrol coordination and close combat
+
+Press U or Stun within 1.7 metres of an unarmored patrol. Arun steps in for a left jab and recovers before movement resumes. The stun lasts 1.8 seconds and the cooldown lasts four seconds. A reported sighting, fallen guard or human pistol shot can now send nearby patrols to separate observation posts. A COVERING label marks a responder. They watch the reported position until the clue expires. The separate commander flank and controlled-guard aim mechanics remain active.
+
+### Character and movement credits
+
+- The head in `portrait.js` is cropped and rescaled from the [MakeHuman hm08 base mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), explicitly released under CC0 by Data Collection AB, Joel Palmius and Jonas Hauquier. Skin shading, hair, equipment and costumes use game-generated materials and geometry.
+- The stun in `strike.js` uses chest yaw and arm directions sampled every second frame from frames 3891 through 3939 of [CMU boxing 14_01](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/014/14_01.bvh), retargeted to the game skeleton. BVH conversion by Bruce Hahne. [Usage and attribution](https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.

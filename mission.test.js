@@ -1071,3 +1071,57 @@ test('alternating boots hold ground speed through stance and lift on return', ()
     assert.deepEqual(sample(1), sample(0))
   }
 })
+
+test('stun closes distance until contact, blocks overlapping attacks and releases movement', () => {
+  const m = new Mission()
+  const g = m.guards[0]
+  m.guards = [g]
+  Object.assign(g, point(0, 18.45))
+  assert.ok(m.melee())
+  assert.ok(!m.takedown())
+  m.toggle()
+  assert.equal(m.detached, false)
+  for (let i = 0; i < 12; i++) m.update(1 / 60, 1, 0, false, false)
+  assert.ok(Math.abs(dist(g, m.body) - 0.96) < 0.001)
+  assert.ok(g.stagger > 0 && g.stagger < 0.38)
+  assert.ok(Math.abs(m.body.x) < 1e-8)
+  wait(m, 0.45)
+  assert.equal(g.stagger, 0)
+  assert.ok(g.freeze > 0)
+  assert.ok(!m.melee())
+  m.update(0.02, 1, 0, false, false)
+  assert.ok(m.body.x > 0)
+})
+test('a radio team spreads out, watches a snapshot and excludes unavailable patrols', () => {
+  const m = new Mission()
+  const [a, b, c, d, e, f] = m.guards
+  m.guards = [a, b, c, d, e, f]
+  for (const [i, g] of m.guards.entries()) Object.assign(g, point(i - 2, 16))
+  d.freeze = 1
+  e.dead = true
+  f.f = 1
+  const origin = point(0, 18)
+  m.radio(a, origin, 'Body found')
+  assert.ok(dist(b.clue, c.clue) >= 1.9)
+  for (const g of [b, c]) {
+    assert.ok(!solid(g.clue))
+    assert.deepEqual(g.clue.watch, origin)
+  }
+  origin.z = 22
+  assert.equal(b.clue.watch.z, 18)
+  for (const g of [d, e, f]) assert.ok(!g.clue)
+  assert.equal(m.calls, 1)
+})
+test('a human pistol shot sends backup to cover the report without targeting a host', () => {
+  const m = new Mission()
+  const [a, b] = m.guards
+  m.guards = [a, b]
+  Object.assign(a, point(2, 17))
+  Object.assign(b, point(-3, 17))
+  m.armed = true
+  m.body.mag = 6
+  assert.ok(m.fire(Math.PI))
+  assert.equal(a.clue.cause, 'Gunshot')
+  assert.deepEqual(b.clue.watch, point(0, 20))
+  assert.ok(!b.engaged)
+})

@@ -43,7 +43,7 @@ window.addEventListener('resize', size)
 let lethal = read('shadowbornClassic') !== 1
 const guide = `<b>SHADOW COST</b>   Possession, clones and blinking raise corruption. At 50% guards sense you. Hide in the outer part of a guard’s shadow. At 75% movement occasionally stalls. At 100% flee your double. Get to extraction or rescue someone to stabilize.
 
-<b>NEW CONTROLS</b>   Z casts a decoy and N blinks forward as a shadow. Each costs one use. U stuns a nearby patrol. L takes a fallen guard’s pistol instead of controlling them. J or click fires. R reloads. Guard mode also accepts Space to fire. Visit Skills & settings to equip an upgrade.
+<b>NEW CONTROLS</b>   Z casts a decoy and N blinks forward as a shadow. Each costs one use. U steps in and stuns a nearby patrol. Radio teams split up and watch the last report. L takes a fallen guard’s pistol instead of controlling them. J or click fires. R reloads. Guard mode also accepts Space to fire. Visit Skills & settings to equip an upgrade.
 
 <b>LAST LIGHT</b>   Follow cyan gates north with E. Return south with your team. Cut the red link west of the lab with E to stun the Warden, then use the knife or pistol. Rescue the doctor and return to Pine Ridge.
 
@@ -1339,7 +1339,9 @@ function hud() {
           : a.aim > 0
             ? '! AIMING'
             : a.clue
-              ? '? ' + a.clue.cause.toUpperCase()
+              ? a.clue.watch
+                ? 'COVERING'
+                : '? ' + a.clue.cause.toUpperCase()
               : a.commander && m.access.has(f)
                 ? '★ COMMANDER'
                 : a.hunter && a !== m.puppet

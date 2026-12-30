@@ -561,8 +561,11 @@ export class Mission {
   }
   melee() {
     if (
+      this.death ||
+      this.outcome ||
       this.detached ||
       this.body.attack ||
+      this.body.punch ||
       this.air ||
       this.time < (this.nextMelee || 0)
     )
@@ -574,6 +577,8 @@ export class Mission {
     if (!g) return false
     this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
     this.body.punch = 0.36
+    this.body.stepIn = Math.max(0, dist(this.body, g) - 0.96)
+    g.stagger = 0.56
     this.nextMelee = this.time + 4
     g.freeze = 1.8
     this.noise(this.body, 5, 'Struggle')
@@ -741,6 +746,7 @@ export class Mission {
     this.noteTime = seconds
   }
   toggle() {
+    if (this.body.punch) return
     if (this.detached) {
       this.recall()
       return
@@ -879,20 +885,57 @@ export class Mission {
     )
     return true
   }
+  // Report only a fixed observation. Responders cover different approaches
+  // and watch the reported location, losing the assignment when the clue expires.
   radio(g, p, cause) {
-    let count = 0
-    for (const other of this.guards) {
-      if (
-        other !== g &&
-        dist(other, g) < (g.commander ? 16 : 11) &&
-        this.investigate(other, p, cause, 6)
+    const origin = point(p.x, p.z, p.f)
+    const axis = Math.atan2(g.z - p.z, g.x - p.x)
+    const assigned = [origin]
+    const responders = this.guards
+      .filter(
+        (a) =>
+          a !== g &&
+          a.f === p.f &&
+          !a.dead &&
+          !a.engaged &&
+          a.freeze <= 0 &&
+          a !== this.puppet &&
+          !a.alert &&
+          dist(a, g) < (g.commander ? 16 : 11),
       )
-        count++
+      .sort((a, b) => dist(a, p) - dist(b, p))
+    for (const other of responders) {
+      const choices = []
+      for (const offset of [Math.PI / 2, -Math.PI / 2, Math.PI, 0.8, -0.8]) {
+        for (const r of [3, 4.5, 2]) {
+          const q = point(
+            p.x + r * Math.cos(axis + offset),
+            p.z + r * Math.sin(axis + offset),
+            p.f,
+          )
+          if (
+            solid(q) ||
+            !clear(q, origin) ||
+            assigned.some((a) => dist(q, a) < 1.9)
+          )
+            continue
+          const spread = Math.min(...assigned.map((a) => dist(q, a)))
+          choices.push({
+            q,
+            cost: dist(other, q) + (clear(other, q) ? 0 : 4) - spread * 0.22,
+          })
+        }
+      }
+      const post = choices.sort((a, b) => a.cost - b.cost)[0]?.q
+      if (!post || !this.investigate(other, post, cause, 8)) continue
+      other.clue.watch = origin
+      assigned.push(post)
+      if (assigned.length === 4) break
     }
-    if (count) {
+    if (assigned.length > 1) {
       this.calls++
       this.report = {
-        text: cause + ' • ' + count + ' responding',
+        text: cause + ' • ' + (assigned.length - 1) + ' covering approaches',
         until: this.time + 3,
       }
     }
@@ -954,11 +997,18 @@ export class Mission {
   }
   passage() {
     const p = this.body
-    if (this.detached || this.air || p.attack || !this.access.has(p.f))
+    if (
+      this.detached ||
+      this.air ||
+      p.attack ||
+      p.punch ||
+      !this.access.has(p.f)
+    )
       return null
     return passages[p.f].find((a) => dist(a, p) < 1.45 && clear(a, p)) || null
   }
   controlFallen(preferred = null) {
+    if (this.body.punch) return false
     if (this.host) {
       this.recall()
       return true
@@ -1035,6 +1085,7 @@ export class Mission {
       !this.gunner ||
       this.counter ||
       this.body.attack ||
+      this.body.punch ||
       this.gunner.loading ||
       this.death ||
       this.outcome ||
@@ -1071,7 +1122,19 @@ export class Mission {
       this.say('Patrol down', 1)
     }
     this.noise(p, 14, 'Gunshot')
-    if (!this.host) return true
+    if (!this.host) {
+      const witness = this.guards.find(
+        (a) =>
+          a.clue?.cause === 'Gunshot' &&
+          a.f === p.f &&
+          !a.dead &&
+          a.freeze <= 0 &&
+          dist(a, p) <= 14 &&
+          clear(a, p),
+      )
+      if (witness) this.radio(witness, p, 'Gunshot')
+      return true
+    }
     // Only patrols that can identify the shooter return fire. Witnesses
     // with sight of just the victim investigate the impact instead.
     for (const g of this.guards) {
@@ -1185,6 +1248,7 @@ export class Mission {
     return true
   }
   takedown() {
+    if (this.body.punch) return false
     const g = this.knifeTarget()
     if (!g) {
       this.say(
@@ -1283,6 +1347,7 @@ export class Mission {
     this.ping = 3
   }
   interact(direction = 1) {
+    if (this.body.punch) return
     if (this.host) return false
     if (this.puppet) {
       if (direction < 0 || this.radioUsed)
@@ -1474,7 +1539,16 @@ export class Mission {
           this.investigate(w, this.body, 'Pulse', 4)
       }
     } else this.pulseAt = 0
-    this.body.punch = Math.max(0, (this.body.punch || 0) - dt)
+    const punch = this.body.punch || 0
+    this.body.punch = Math.max(0, punch - dt)
+    if (punch > 0.18) {
+      const stride = (this.body.stepIn * Math.min(dt, punch - 0.18)) / 0.18
+      move(
+        this.body,
+        Math.sin(this.body.yaw) * stride,
+        Math.cos(this.body.yaw) * stride,
+      )
+    }
     this.updatePowers(dt)
     if (this.death) return
     if (
@@ -1540,7 +1614,7 @@ export class Mission {
               ? 6.2
               : 3.95
     const len = Math.hypot(dx, dz)
-    this.walking = len > 0.1 && !b.attack
+    this.walking = len > 0.1 && !b.attack && !b.punch
     const firing = this.host && this.shot && this.time - this.shot.time < 0.18
     const aiming = this.host && aimYaw != null
     if (aiming && !firing) a.yaw = Math.PI - aimYaw
@@ -1623,6 +1697,7 @@ export class Mission {
     for (const g of this.guards) {
       if (g.dead) continue
       g.freeze -= dt
+      if (g.stagger > 0) g.stagger = Math.max(0, g.stagger - dt)
       if (g === this.puppet || g.freeze > 0) {
         g.sees = false
         g.aim = 0
@@ -1715,7 +1790,13 @@ export class Mission {
       }
       if (dist(g, goal) < (g.clue?.route?.[0] === goal ? 0.15 : 0.35)) {
         if (goal === g.path[g.to]) g.to = 1 - g.to
-        else g.yaw += dt
+        else if (investigating && g.clue.watch) {
+          const watch = g.clue.watch
+          g.clue.arrival ??= this.time
+          g.yaw =
+            Math.atan2(watch.x - g.x, watch.z - g.z) +
+            0.38 * Math.sin(Math.max(0, this.time - g.clue.arrival - 1.5) * 2.2)
+        } else g.yaw += dt
       } else {
         g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z)
         const v =
