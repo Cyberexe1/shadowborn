@@ -4,6 +4,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 import {
   Mission,
+  passages,
   aimDelay,
   knifeDuration,
   knifeContact,
@@ -49,6 +50,8 @@ const guide = `<b>GUNFIRE</b>   Guards shoot on sight. Each hit costs one of thr
 <b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. In Classic mode, a guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
 
 <b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. Press T during the strike to take control as the guard falls. Press T again to cancel.
+
+<b>GUARD MEMORIES</b>   Take over a fallen guard with T. Press M or tap Intel to review the guard’s final memory. The code opens both pink hatches on that floor. Return to human form and press E at a hatch to cross with your escort. A gold ring tracks the commander. Local patrols are marked for 15 seconds.
 
 <b>FALLEN GUARD</b>   Stand nearby and press T to control a fallen guard once for 60 seconds. Drag to aim. A red ring marks your target. Click, tap Fire or press Space to shoot. Shift sprints. Press F or Focus to face the most urgent visible threat. Shots can reveal your disguise. Break sight before the red timer runs out or the guard will be shot and you will return to your body. T or Q returns you to your exposed body. Civilians are never targets.
 
@@ -96,6 +99,53 @@ panel.oncancel = (e) => {
     paused = false
   }
 }
+function journal(i = 0) {
+  const entry = m.intel[i]
+  const copy = entry
+    ? '<div class="memoryStrip">' +
+      rooms[entry.f] +
+      ' &nbsp; / &nbsp; ' +
+      entry.name +
+      ' &nbsp; / &nbsp; ' +
+      (i + 1) +
+      ' of ' +
+      m.intel.length +
+      '</div>' +
+      '<blockquote>“' +
+      entry.fragment +
+      '”</blockquote>' +
+      '<b>PASS ' +
+      entry.code +
+      ' · ' +
+      entry.route.toUpperCase() +
+      '</b>\nClearance saved. In human form press E at either pink hatch to travel with your escort.\n\n' +
+      '<b>RESCUE</b>   ' +
+      entry.people +
+      ' · marked on radar' +
+      (m.airRaid
+        ? ' · rescue codes copied'
+        : m.lockdown
+          ? ' · tracker offline'
+          : '') +
+      '\n<b>COMMANDER</b>   ' +
+      entry.leader +
+      ' · ' +
+      (m.guards.some((g) => g.f === entry.f && g.commander && !g.dead)
+        ? 'gold ring on radar'
+        : 'down')
+    : 'Get behind a patrol and press K. Press T to take control of the fallen guard. Their memory reveals a hidden passage, the local commander and rescue intel.'
+  dialog(
+    'Guard memories',
+    copy,
+    [
+      ['Resume', () => {}],
+      ...(i > 0 ? [['Newer', () => journal(i - 1)]] : []),
+      ...(i + 1 < m.intel.length ? [['Older', () => journal(i + 1)]] : []),
+    ],
+    'SHADOWBORN   /   INTELLIGENCE',
+  )
+}
+$('intel').onclick = () => action('KeyM')
 function pause() {
   dialog(
     'Mission paused',
@@ -495,6 +545,10 @@ function result() {
       (3 - m.charges) +
       ' / 3\n<b>TAKEDOWNS</b>   ' +
       m.guards.filter((g) => g.dead).length +
+      '\n<b>MEMORIES</b>   ' +
+      m.intel.length +
+      '   •   ROUTES ' +
+      m.access.size +
       '\n<b>BODIES FOUND</b>   ' +
       m.discoveries +
       '    •    RADIO CALLS ' +
@@ -552,6 +606,7 @@ function result() {
 function action(code) {
   if (home || paused || m.death) return
   if (m.counter && !['Escape', 'KeyH'].includes(code)) return
+  if (code === 'KeyM') return journal()
   if (code === 'KeyT' && m.queueControl()) return
   if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
   if (code === 'KeyT') {
@@ -795,13 +850,20 @@ function radar(el, p, small) {
       }[a.type],
       0.58,
     )
+  if (m.access.has(p.f))
+    for (const hatch of passages[p.f]) {
+      dot(hatch, '#ff85cc', 0.91)
+      dot(hatch, '#38263b', 0.46)
+    }
   for (const a of m.guards) {
+    const leader = a.commander && m.access.has(a.f)
     if (
       a.dead ||
       a.f !== p.f ||
-      (!small && !a.aim && a.tag < m.time && dist(p, a) > 8)
+      (!small && !leader && !a.aim && a.tag < m.time && dist(p, a) > 8)
     )
       continue
+    if (leader) dot(a, '#ffda72', 0.95)
     if (a.freeze > 0 || m.puppet === a) {
       dot(a, '#97dcff', 0.52)
       continue
@@ -878,6 +940,11 @@ function hud() {
     d = m.detached,
     c = marks.getContext('2d')
   c.clearRect(0, 0, innerWidth, innerHeight)
+  $('intel').textContent = 'M · Intel ' + m.intel.length
+  if (m.access.has(f))
+    for (const a of passages[f])
+      if (dist(p, a) < 10 && clear(a, p))
+        label(c, a, a.name.toUpperCase(), '#ff9fd6', 0.55)
   const danger = m.guards.reduce((high, g) => Math.max(high, g.aim || 0), 0)
   const threat = danger > 0
   if (guardMode !== !!m.host) {
@@ -929,6 +996,7 @@ function hud() {
       a.f === f &&
       (a.aim > 0 ||
         a.tag > m.time ||
+        (a.commander && m.access.has(f)) ||
         a.sees ||
         ((d || a.clue) && clear(p, a) && dist(p, a) < 10))
     )
@@ -939,13 +1007,15 @@ function hud() {
           ? '! AIMING'
           : a.clue
             ? '? ' + a.clue.cause.toUpperCase()
-            : a.hunter && a !== m.puppet
-              ? 'HUNTER'
-              : a === m.puppet
-                ? 'CONTROL'
-                : a.sees
-                  ? '! DETECTED'
-                  : '◇  ' + Math.round(dist(a, p)) + ' m',
+            : a.commander && m.access.has(f)
+              ? '★ COMMANDER'
+              : a.hunter && a !== m.puppet
+                ? 'HUNTER'
+                : a === m.puppet
+                  ? 'CONTROL'
+                  : a.sees
+                    ? '! DETECTED'
+                    : '◇  ' + Math.round(dist(a, p)) + ' m',
         a.aim > 0 ? '#ff6559' : a.clue ? '#ffca7e' : '#ff7970',
         2.3,
       )
@@ -1028,9 +1098,11 @@ function hud() {
   const reporting = m.report?.until > m.time
   const clue = m.guards.find((g) => g.clue && g.f === f && dist(p, g) < 8)
   $('signal').textContent = m.host
-    ? threat
-      ? 'F · Face attacker'
-      : 'F · Focus / Space · Fire'
+    ? reporting && m.report.text.startsWith('Commander')
+      ? m.report.text
+      : threat
+        ? 'F · Face attacker'
+        : 'F · Focus / Space · Fire'
     : reporting
       ? m.report.text
       : clue
@@ -1109,6 +1181,7 @@ function hud() {
                 ? 'R · Possess guard'
                 : target
                   ? {
+                      passage: 'E · Cross ' + target.name,
                       lift: m.city
                         ? f === 3
                           ? 'E · Climb to roof'

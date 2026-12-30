@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   floors,
+  passages,
   knifeDuration,
   knifeContact,
   sites,
@@ -309,6 +310,18 @@ function human(type, id = 0) {
     face(leather, 0, 0.177, 0.107, 0.202, 0.02, 0.15)
     part(head, accent, 0, 0.208, 0.126, 0.063, 0.012, 0.009)
   }
+  if (guard || hero) {
+    // Radio headset with ear cups, band and microphone.
+    for (const side of [-1, 1]) {
+      face(leather, side * 0.111, 0.112, -0.008, 0.045, 0.09, 0.079)
+      face(trim, side * 0.126, 0.112, -0.008, 0.023, 0.067, 0.056)
+      part(head, trim, side * 0.107, 0.176, -0.012, 0.014, 0.088, 0.029)
+    }
+    part(head, leather, -0.106, 0.084, 0.05, 0.009, 0.009, 0.121).rotation.y =
+      0.19
+    part(head, leather, -0.076, 0.084, 0.108, 0.052, 0.01, 0.014)
+    face(trim, -0.047, 0.084, 0.111, 0.029, 0.019, 0.02)
+  }
   batch(head)
   if (hero || shadow) {
     // Zipper, stitched shoulder panels, utility belt and a folded neck wrap.
@@ -398,6 +411,44 @@ function human(type, id = 0) {
     part(body, accent, 0, 1.29, -0.173, 0.201, 0.024, 0.012)
   }
   if (!civil) part(body, leather, 0, 1.01, 0, 0.399, 0.067, 0.287, cyl)
+  if (guard || hero) {
+    for (const side of [-1, 1]) {
+      part(
+        body,
+        leather,
+        side * 0.137,
+        1.325,
+        -0.112,
+        0.047,
+        0.271,
+        0.045,
+      ).rotation.z = side * 0.14
+      part(body, trim, side * 0.137, 1.35, -0.14, 0.055, 0.035, 0.02)
+      part(body, trim, side * 0.154, 1.01, -0.102, 0.095, 0.13, 0.078)
+      part(body, leather, side * 0.154, 1.03, -0.144, 0.099, 0.047, 0.019)
+    }
+    part(body, leather, 0.149, 1.19, -0.139, 0.068, 0.157, 0.071)
+    part(body, trim, 0.169, 1.38, -0.147, 0.009, 0.259, 0.009, cyl)
+    for (let j = 0; j < 4; j++)
+      part(body, trim, 0.148, 1.22 - j * 0.016, -0.179, 0.05, 0.006, 0.007)
+  }
+  const insignia = new T.Group()
+  if (guard) {
+    body.add(insignia)
+    for (const side of [-1, 1])
+      for (let j = 0; j < 2; j++)
+        part(
+          insignia,
+          '!#ffce66',
+          side * 0.032,
+          1.36 + j * 0.04,
+          -0.179,
+          0.075,
+          0.016,
+          0.014,
+        ).rotation.z = -side * 0.4
+    batch(insignia)
+  }
   let gun, muzzle
   let blade
   const joints = []
@@ -445,10 +496,14 @@ function human(type, id = 0) {
             [0, 0.055, 0.056],
           ],
     )
+    let ankle
     if (leg) {
-      oval(lower, leather, 0, -0.397, 0, 0.149, 0.177, 0.171)
-      oval(lower, leather, 0, -0.433, 0.055, 0.159, 0.126, 0.27)
-      part(lower, leather, 0, -0.479, 0.056, 0.148, 0.037, 0.243)
+      ankle = new T.Group()
+      lower.add(ankle)
+      ankle.position.y = -0.397
+      oval(ankle, leather, 0, 0, 0, 0.149, 0.177, 0.171)
+      oval(ankle, leather, 0, -0.036, 0.055, 0.159, 0.126, 0.27)
+      part(ankle, leather, 0, -0.082, 0.056, 0.148, 0.037, 0.243)
     } else {
       upper.rotation.z = s * 0.09
       part(upper, accent, 0, -0.168, 0, 0.151, 0.024, 0.166, cyl)
@@ -474,10 +529,10 @@ function human(type, id = 0) {
           part(lower, leather, 0, y, 0, 0.163, 0.023, 0.173, cyl)
         for (let j = 0; j < 4; j++)
           part(
-            lower,
+            ankle,
             '#515256',
             0,
-            -0.352 - j * 0.019,
+            0.045 - j * 0.019,
             0.071 + 0.011 * j,
             0.105,
             0.008,
@@ -548,9 +603,19 @@ function human(type, id = 0) {
     }
     batch(upper)
     batch(lower)
-    joints.push({ upper, lower, s, leg })
+    if (ankle) batch(ankle)
+    joints.push({ upper, lower, s, leg, ankle })
   }
   batch(body)
+  // Pivot the torso at the waist independently from the stride.
+  const spine = new T.Group()
+  spine.position.y = 0.96
+  for (const child of [...body.children]) {
+    if (joints.some((j) => j.leg && j.upper === child)) continue
+    child.position.y -= 0.96
+    spine.add(child)
+  }
+  body.add(spine)
   const shade = part(
     root,
     new T.MeshBasicMaterial({
@@ -700,6 +765,32 @@ function human(type, id = 0) {
           upper.rotation.x -=
             fall * 0.42 + 0.61 * buckle + reach * (s < 0 ? 0.48 : 0.04)
         }
+      }
+      const alive = !p.dead && !p.attack && !p.preview
+      insignia.visible = !!p.commander
+      const breath = alive
+        ? Math.sin(t * 2.55 + id) * (0.012 + 0.015 * sprint)
+        : 0
+      spine.rotation.set(
+        breath + 0.075 * sprint,
+        alive ? -0.21 * wave : 0,
+        alive ? -0.055 * wave : 0,
+      )
+      if (alive) {
+        head.rotation.y +=
+          0.095 * wave +
+          (guard && !p.firing ? 0.24 * Math.sin(t * 1.2 + id) * (1 - gait) : 0)
+        head.rotation.x -= breath
+        body.position.x += 0.031 * wave
+      }
+      for (const j of joints) {
+        if (!j.ankle) continue
+        const toe = Math.max(0, j.s * Math.cos(phase)) * gait
+        j.ankle.rotation.x = alive
+          ? -(j.upper.rotation.x + j.lower.rotation.x + body.rotation.x) +
+            toe * (0.39 + sprint * 0.22) +
+            airborne * 0.3
+          : 0
       }
       shade.position.z = body.position.z
       shade.visible = !p.y && !p.dead
@@ -932,6 +1023,77 @@ function district(g, f, walls, texture) {
         1.65,
         '#ffdfab',
       )
+      // Recessed shelves and woven rugs keep the walking lanes clear.
+      const cloth = [
+        '#944f46',
+        '#43707a',
+        '#995835',
+        '#65537c',
+        '#416858',
+        '#764b54',
+      ][i]
+      slab(cloth, x, 0.051, z + 0.56, 3.6, 0.012, 2.6)
+      for (const side of [-1, 1]) {
+        slab('#d7b789', x + side * 1.66, 0.06, z + 0.56, 0.055, 0.009, 2.44)
+        slab('#d7b789', x, 0.06, z + 0.56 + side * 1.15, 3.32, 0.009, 0.055)
+        for (let j = -3; j <= 3; j++)
+          slab(
+            '#bc996b',
+            x + j * 0.42,
+            0.065,
+            z + 0.56 + side * 0.93,
+            0.13,
+            0.01,
+            0.13,
+          ).rotation.y = 0.785
+      }
+      for (let j = 0; j < 3; j++) {
+        slab(wood, x - 2.84, 1.37 + j * 0.47, z - 2.61, 2.35, 0.065, 0.39)
+        for (let k = 0; k < 9; k++) {
+          const h = 0.18 + ((i + j + k * 3) % 5) * 0.045
+          slab(
+            [cloth, '#d7ad6a', '#495565', '#6f3a36'][(k + i + j) % 4],
+            x - 3.78 + k * 0.155,
+            1.405 + j * 0.47 + h / 2,
+            z - 2.6,
+            0.132,
+            h,
+            0.23,
+          )
+        }
+      }
+      for (let j = 0; j < 5; j++)
+        slab(
+          '#427579',
+          x + 0.24 * j - 0.5,
+          1.67,
+          z - 2.66,
+          0.24,
+          0.31 + j * 0.076,
+          0.03,
+        )
+      part(g, '!#f6ce7c', x + 0.48, 1.96, z - 2.65, 0.32, 0.32, 0.045, ball)
+      slab('#253641', x + 2.3, 0.78, z - 1.21, 0.66, 0.045, 0.43)
+      slab('#243040', x + 2.3, 0.996, z - 1.42, 0.66, 0.45, 0.046)
+      slab(
+        i % 2 ? '!#8ad9be' : '!#e6bb72',
+        x + 2.3,
+        0.996,
+        z - 1.39,
+        0.586,
+        0.371,
+        0.018,
+      )
+      for (let j = 0; j < 3; j++)
+        slab(
+          '#314a58',
+          x + 2.22,
+          1.08 - j * 0.066,
+          z - 1.378,
+          0.36 - j * 0.055,
+          0.023,
+          0.009,
+        )
       // A table, cushions, a framed print and an interior lamp.
       slab(wood, x + 2.8, 0.69, z - 1.3, 1.94, 0.12, 1)
       for (const side of [-1, 1])
@@ -1247,6 +1409,22 @@ export class View {
       batch(g)
       return g
     })
+    this.hatches = passages.map((pair) =>
+      pair.map((a) => {
+        const hatch = new T.Group()
+        hatch.position.set(a.x, 0.088, a.z)
+        part(hatch, '#1a2631', 0, 0, 0, 1.45, 0.05, 1.45)
+        for (let i = -4; i <= 4; i++)
+          part(hatch, '#4f626c', i * 0.142, 0.035, 0, 0.09, 0.05, 1.27)
+        for (const side of [-1, 1]) {
+          part(hatch, '!#ff85cc', side * 0.69, 0.05, 0, 0.04, 0.03, 1.4)
+          part(hatch, '!#ff85cc', 0, 0.05, side * 0.69, 1.4, 0.03, 0.04)
+        }
+        batch(hatch)
+        this.scene.add(hatch)
+        return hatch
+      }),
+    )
     this.casts = Array.from({ length: 9 }, () => castShadow())
     this.casts.forEach(({ o }) => this.scene.add(o))
     this.walkers = Array.from({ length: 3 }, (_, i) => human('civil', i + 1))
@@ -1399,7 +1577,13 @@ export class View {
       s = m.detached,
       c = this.camera
     this.levels.forEach((v, i) => (v.visible = f === i))
-    this.rain.visible = f === 0 || m.city
+    this.hatches.forEach((pair, i) =>
+      pair.forEach((h) => (h.visible = i === f && m.access.has(i))),
+    )
+    const indoors =
+      f === 3 &&
+      homes.some((h) => Math.abs(p.x - h.x) < 4.5 && Math.abs(p.z - h.z) < 3)
+    this.rain.visible = (f === 0 && p.z > 11) || (m.city && !indoors)
     this.rain.position.y = -((t * 7) % 9)
     this.light.position.set(
       m.city ? 3 : f ? 7 : -7,

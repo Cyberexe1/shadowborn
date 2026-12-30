@@ -1001,3 +1001,38 @@ h2 {
     bottom: 31%;
   }
 }
+#intel {
+  position: absolute;
+  top: 3vh;
+  right: calc(3vw + 56px);
+  background: #1b1024e8;
+  color: #ffb3de;
+  border: 1px solid #b37b9f;
+  padding: 8px 10px;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+.memoryStrip {
+  font:
+    600 14px 'Barlow Condensed',
+    sans-serif;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #ffa8d6;
+}
+#copy blockquote {
+  border-left: 2px solid #ff90c8;
+  margin: 16px 0 24px;
+  padding: 8px 20px;
+  font:
+    500 25px/1.24 'Barlow Condensed',
+    sans-serif;
+  color: #fff;
+}
+@media (max-width: 500px) {
+  #intel {
+    font-size: 11px;
+    padding: 6px;
+    right: calc(3vw + 43px);
+  }
+}

@@ -49,7 +49,7 @@ Choose any mission on the title screen. Completing Nightfall with three rescues 
 
 ### Shadow possession
 
-In all three missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
+In all four missions, detach with Q and walk into the silhouette cast by a patrol. It turns mint when you are in range. Press R to take control and steer with WASD. E sends a single stand-down order to other guards within 12 metres on the same level. They pause for eight seconds. R releases the guard and returns control to your shadow. Possession is available once per mission for up to ten seconds, limited by the remaining detachment time.
 
 ## Dead Air and campaign hub
 
@@ -78,3 +78,19 @@ Use Esc or the pause button and select **Restart in Classic** for the slower exp
 Move with WASD or the joystick. A light stick input walks slowly. Shift sprints. Drag to aim or hold Ctrl while moving to strafe. F or Focus faces the guard closest to firing, or the nearest visible patrol if nobody is aiming. Use Space, click, or tap Fire to shoot.
 
 Your disguise holds until you fire. Patrols that identify the shooter take 1.35 seconds to aim. The countdown and red arcs show when and where they will fire. Block their view to reset their aim, shoot back, or release with T. Witnesses who only see a teammate fall investigate that location. Losing the controlled guard returns you to your body with no life deducted. Your original body remains vulnerable.
+
+### Guard memories and hidden passages
+
+Use T on a fallen guard to recover their recollection. Press M or tap **Intel** to pause and read it. Earlier records are accessible from the journal. The pass is applied automatically. It reveals local survivors, shows nearby patrols on that level for 15 seconds, and tracks the commander with a gold ring. In Lockdown it disables that floor's tracker. In Dead Air it copies the rescue codes without a time penalty.
+
+Return to your body and press E at either pink hatch. Followers come with you. A guard within 1.3 metres of the far end blocks travel. These routes are instant transfers. Memory records and access survive respawns and reset on a new run.
+
+| Area | Passage |
+| --- | --- |
+| Intake | Records chute |
+| Laboratory | Freight line |
+| Archive | Archive tunnel |
+| Lantern Row | Storm drain |
+| Skybridge | Cable car |
+
+Commanders wear gold chevrons and can radio farther than other patrols. When they identify a possessed shooter, they can send up to two nearby reserves to flank the last reported position. Investigators plan routes around solid cover. They must regain sight to fire.

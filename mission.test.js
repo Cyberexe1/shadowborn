@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Mission, point } from './mission.js'
+import { Mission, point, passages, solid, dist } from './mission.js'
 function wait(m, s) {
   for (let i = 0; i < s * 60; i++) m.update(1 / 60, 0, 0, false, false)
 }
@@ -815,4 +815,91 @@ test('eliminating an aiming patrol cancels its shot', () => {
   assert.ok(g.dead)
   assert.ok(m.host)
   assert.equal(m.lives, 3)
+})
+
+test('each mission recovers local intel and credentials without a time penalty', () => {
+  for (const id of [false, true, 'city', 'air']) {
+    const m = new Mission(id)
+    const g = m.guards[0]
+    Object.assign(m.body, point(g.x, g.z, g.f))
+    m.defeat(g, 'pistol')
+    m.time = 1
+    const time = m.remaining
+    assert.ok(m.controlFallen())
+    assert.equal(m.intel[0].name, 'Finch')
+    assert.equal(m.intel[0].leader, 'Kite')
+    assert.ok(m.unlocked[g.f])
+    assert.equal(m.remaining, time)
+    assert.ok(m.guards[1].tag >= 16)
+    assert.ok(m.civs.filter((c) => c.f === g.f).every((c) => c.known))
+    if (id === 'air') assert.ok(m.unlocked[4])
+    m.recall()
+    m.shoot(null, 0)
+    wait(m, 3)
+    m.respawn()
+    assert.ok(m.access.has(g.f))
+    assert.equal(m.intel.length, 1)
+    assert.equal(new Mission(id).intel.length, 0)
+  }
+})
+test('all five passages work in both directions with escorts and require access', () => {
+  for (const pair of passages) {
+    const [start, end] = pair
+    const m = new Mission(start.f >= 3 ? 'city' : false)
+    m.guards = []
+    assert.ok(!solid(start) && !solid(end))
+    Object.assign(m.body, point(start.x, start.z, start.f))
+    assert.equal(m.passage(), null)
+    m.access.add(start.f)
+    m.toggle()
+    assert.equal(m.passage(), null)
+    m.recall()
+    m.civs[0].state = 'following'
+    for (const dest of [end, start]) {
+      assert.equal(m.target().type, 'passage')
+      m.interact()
+      assert.equal(dist(m.body, dest), 0)
+      assert.equal(dist(m.civs[0], dest), 0)
+      assert.equal(m.team.length, 1)
+    }
+  }
+})
+test('occupied passage exit prevents travel', () => {
+  const m = new Mission()
+  const [a, b] = passages[0]
+  Object.assign(m.body, a)
+  Object.assign(m.guards[0], b)
+  m.access.add(0)
+  m.interact()
+  assert.equal(dist(a, m.body), 0)
+  assert.match(m.hint, /blocked/)
+})
+test('a commander directs reserves around cover without revealing the hidden player position', () => {
+  const m = linked()
+  const [leader, backup] = new Mission().guards
+  Object.assign(m.host, point(4, 1))
+  Object.assign(leader, point(4, 2), { commander: true })
+  Object.assign(backup, point(6, 1))
+  m.guards.push(leader, backup)
+  m.fire(0)
+  assert.equal(backup.clue.cause, 'Flanking')
+  assert.equal(m.calls, 1)
+  const q = backup.clue
+  wait(m, 0.2)
+  assert.ok(!backup.aim)
+  assert.ok(leader.aim > 0)
+  assert.ok(!solid(q))
+})
+test('investigators route around a central crate to a fixed report', () => {
+  const m = new Mission()
+  const g = m.guards[0]
+  m.guards = [g]
+  Object.assign(g, point(-3, 0))
+  const end = point(3, 0)
+  m.investigate(g, end, 'Radio alert', 10)
+  for (let i = 0; i < 360; i++) {
+    m.update(1 / 60, 0, 0, false, false)
+    assert.ok(!solid(g))
+  }
+  assert.ok(dist(g, end) < 0.4)
 })

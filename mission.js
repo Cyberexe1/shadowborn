@@ -178,8 +178,94 @@ export const notes = [
   'Lab log • “Dev is waiting by the southeast emergency lift.”',
   'Archive log • “Noor is behind the northeast partition.”',
 ]
+// Routes are shared geometry. Clearance and recovered memories belong to a run.
+export const passages = [
+  ['Records chute', [-3, 18], [-13, -6]],
+  ['Freight line', [-11, 6], [12, -6]],
+  ['Archive tunnel', [-12, 6], [12, -6]],
+  ['Storm drain', [-2, 19], [-11, -8]],
+  ['Cable car', [-12, 12], [10, -6]],
+].map(([name, ...ends], f) =>
+  ends.map(([x, z], side) => ({
+    ...point(x, z, f),
+    side,
+    name,
+    type: 'passage',
+  })),
+)
+const callSigns = [
+  'Finch',
+  'Kite',
+  'Heron',
+  'Rook',
+  'Wren',
+  'Owl',
+  'Swift',
+  'Ibis',
+  'Lark',
+]
+const fragments = [
+  'I heard knocking under the floor. Three taps, then silence.',
+  'I had orders to erase the roster. I kept one copy.',
+  'I left the service keys in my jacket. Nobody checked.',
+  'The power failed at midnight. Someone was still inside.',
+  'I saw a light under the door. I told them it was empty.',
+  'They changed the watch twice. The old pass still worked.',
+  'I promised to come back before the last siren.',
+  'The commander knew we had lost the west checkpoint.',
+  'Someone had drawn the way out on the back of my map.',
+]
+// Find a clear route around obstacles to a reported position. No tracking
+// of players behind walls. The search only runs when the clue changes.
+function searchRoute(start, end) {
+  const f = start.f
+  const open = (a, b) => {
+    const steps = Math.ceil(dist(a, b) * 4)
+    for (let i = 1; i <= steps; i++)
+      if (
+        solid(
+          point(
+            a.x + ((b.x - a.x) * i) / steps,
+            a.z + ((b.z - a.z) * i) / steps,
+            f,
+          ),
+        )
+      )
+        return false
+    return true
+  }
+  if (open(start, end)) return []
+  const queue = [{ ...point(start.x, start.z, f), parent: null }],
+    seen = new Set()
+  let best = queue[0]
+  for (let i = 0; i < queue.length && i < 1600; i++) {
+    const a = queue[i]
+    if (dist(a, end) < dist(best, end)) best = a
+    if (dist(a, end) < 3 && open(a, end)) {
+      best = a
+      break
+    }
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const b = point(Math.round(a.x) + dx, Math.round(a.z) + dz, f)
+      const key = b.x * 100 + b.z
+      if (seen.has(key) || !open(a, b)) continue
+      seen.add(key)
+      queue.push({ ...b, parent: a })
+    }
+  }
+  const path = []
+  for (let a = best; a.parent; a = a.parent) path.push(point(a.x, a.z, f))
+  return path.reverse()
+}
 export class Mission {
   constructor(lockdown = false, lethal = true) {
+    this.intel = []
+    this.access = new Set()
     this.lethal = lethal
     this.death = null
     this.host = null
@@ -252,6 +338,8 @@ export class Mission {
             .with(6, [-12, -6, -8, -6])
         : routes
     this.guards = patrols.map(([x, z, a, b, f], i) => ({
+      serial: i,
+      commander: this.city ? i === 1 || i === 7 : i % 3 === 1,
       hunter: this.city && (i === 1 || i === 6),
       ...point(x, z, f ?? Math.floor(i / 3)),
       path: [
@@ -491,7 +579,7 @@ export class Mission {
     for (const other of this.guards) {
       if (
         other !== g &&
-        dist(other, g) < 11 &&
+        dist(other, g) < (g.commander ? 16 : 11) &&
         this.investigate(other, p, cause, 6)
       )
         count++
@@ -533,6 +621,38 @@ export class Mission {
     this.body.queued = !this.body.queued
     return true
   }
+  recoverIntel(g) {
+    const f = g.f
+    const leader = this.guards.find((a) => a.f === f && a.commander)
+    const locals = this.civs.filter((c) => c.f === f)
+    for (const c of locals) c.known = true
+    if (this.airRaid) this.recoverCodes(false)
+    if (this.lockdown && !this.unlocked[f]) this.unlock(false)
+    this.access.add(f)
+    const record = {
+      name: callSigns[g.serial],
+      fragment: fragments[g.serial],
+      f,
+      code:
+        1000 +
+        (((f + 2) * 1327 + (this.airRaid ? 321 : this.lockdown ? 762 : 191)) %
+          9000),
+      leader: leader ? callSigns[leader.serial] : 'Unknown',
+      people: locals.map((c) => c.name).join(' · '),
+      route: passages[f][0].name,
+    }
+    this.intel.unshift(record)
+    // The patrol roster is temporary. The commander and hatch locations persist.
+    for (const a of this.guards)
+      if (a.f === f && !a.dead) a.tag = Math.max(a.tag, this.time + 15)
+    this.say(record.name + ' • ' + record.route + ' unlocked • M for intel', 4)
+  }
+  passage() {
+    const p = this.body
+    if (this.detached || this.air || p.attack || !this.access.has(p.f))
+      return null
+    return passages[p.f].find((a) => dist(a, p) < 1.45 && clear(a, p)) || null
+  }
   controlFallen(preferred = null) {
     if (this.host) {
       this.recall()
@@ -548,7 +668,7 @@ export class Mission {
     this.left = 60
     this.shot = null
     this.command = null
-    this.say('Disguised • F to face a patrol • Fire breaks cover', 3)
+    this.recoverIntel(g)
     return true
   }
   // Prefer the patrol closest to firing, then the nearest visible target.
@@ -623,11 +743,56 @@ export class Mission {
       const noticed =
         dist(g, p) <= 14 || witness || Math.cos(bearing - g.yaw) > 0.65
       if (noticed && dist(g, p) <= 24 && clear(g, p)) {
+        if (g.commander && !g.engaged) this.callFlank(g, p)
         g.engaged = true
         this.investigate(g, p, 'Gunshot', 6)
-      } else if (witness) this.investigate(g, target, 'Patrol down', 6)
+      } else if (witness && !g.engaged)
+        this.investigate(g, target, 'Patrol down', 6)
     }
     return true
+  }
+  // A commander can send hidden reserves toward the last sighting. Split
+  // responders onto opposite sides and prefer positions shielded by cover.
+  callFlank(leader, source) {
+    let sent = 0
+    for (const a of this.guards) {
+      if (
+        a.dead ||
+        a.freeze > 0 ||
+        a.engaged ||
+        a.f !== source.f ||
+        dist(a, leader) > 16 ||
+        clear(a, source)
+      )
+        continue
+      const angle = Math.atan2(leader.z - source.z, leader.x - source.x)
+      const side = sent % 2 === 0 ? 1 : -1
+      const candidates = []
+      for (const r of [3, 5, 7])
+        for (const offset of [1.57, 1, 2]) {
+          const q = point(
+            source.x + r * Math.cos(angle + side * offset),
+            source.z + r * Math.sin(angle + side * offset),
+            source.f,
+          )
+          if (!solid(q)) candidates.push(q)
+        }
+      const end =
+        candidates.find((q) => !clear(q, source) && clear(a, q)) ||
+        candidates[0] ||
+        source
+      if (!this.investigate(a, end, 'Flanking', 10)) continue
+      a.engaged = true
+      sent++
+      if (sent === 2) break
+    }
+    if (sent) {
+      this.calls++
+      this.report = {
+        text: 'Commander called ' + sent + ' to flank',
+        until: this.time + 5,
+      }
+    }
   }
   returnFire(g, dt) {
     const p = this.host
@@ -739,6 +904,8 @@ export class Mission {
   target() {
     if (this.puppet) return null
     const p = this.player
+    const hatch = this.passage()
+    if (hatch) return hatch
     const opts = [
       ...sites,
       ...this.civs
@@ -803,6 +970,17 @@ export class Mission {
     const t = this.target()
     if (!t) return this.say('Move closer to a marker. Open the map with Tab.')
     const p = this.player
+    if (t.type === 'passage') {
+      const dest = passages[p.f][1 - t.side]
+      if (this.guards.some((a) => !a.dead && dist(a, dest) < 1.3))
+        return this.say('Exit blocked • Wait for the guard to move')
+      Object.assign(p, point(dest.x, dest.z, dest.f))
+      this.trail = []
+      for (const c of this.team)
+        Object.assign(c, point(p.x, p.z, p.f), { steps: 0 })
+      this.say(t.name + ' • Passage crossed', 2)
+      return
+    }
     if (t.type === 'lift') {
       const next = this.city ? 7 - p.f : p.f + direction
       if (!this.city && (next < 0 || next > 2))
@@ -1108,7 +1286,7 @@ export class Mission {
         this.say('Hunter broke the link • Shadow recalled')
         continue
       }
-      const goal = hunt
+      let goal = hunt
         ? this.player
         : g.alert > 0
           ? g.last
@@ -1117,13 +1295,28 @@ export class Mission {
             : g.clue && g.clue.start <= this.time
               ? g.clue
               : g.path[g.to]
-      if (dist(g, goal) < 0.35) {
+      const investigating = goal === g.clue
+      if (investigating) {
+        const path = (goal.route ??= searchRoute(g, goal))
+        while (path.length && dist(g, path[0]) < 0.15) path.shift()
+        if (path.length) goal = path[0]
+      }
+      if (dist(g, goal) < (g.clue?.route?.[0] === goal ? 0.15 : 0.35)) {
         if (goal === g.path[g.to]) g.to = 1 - g.to
         else g.yaw += dt
       } else {
         g.yaw = Math.atan2(goal.x - g.x, goal.z - g.z)
         const v =
-          dt * (hunt ? 2.9 : g.alert ? 2.45 : goal === g.clue ? 1.8 : 1.08)
+          dt *
+          (hunt
+            ? 2.9
+            : g.alert
+              ? 2.45
+              : investigating
+                ? g.clue.cause === 'Flanking'
+                  ? 2.55
+                  : 1.8
+                : 1.08)
         move(g, Math.sin(g.yaw) * v, Math.cos(g.yaw) * v)
       }
     }
