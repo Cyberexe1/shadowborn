@@ -1,3 +1,6 @@
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { garment, quads } from './uniform.js'
+import { drawCut, reaction, cutTime } from './capture.js'
 import { headPoints, headQuads } from './portrait.js'
 import { jab } from './strike.js'
 import { bendLeg, footCycle } from './motion'
@@ -20,6 +23,7 @@ const pi = Math.PI
 const box = new T.BoxGeometry(),
   cyl = new T.CylinderGeometry(0.5, 0.5, 1, 10),
   ball = new T.SphereGeometry(0.5, 10, 7)
+const padded = new RoundedBoxGeometry(1, 1, 1, 1, 0.16)
 const mats = new Map()
 function mat(color) {
   if (!mats.has(color))
@@ -36,6 +40,7 @@ function mat(color) {
   return mats.get(color)
 }
 function part(group, color, x, y, z, w, h, d, geo = box) {
+  if (group.isBone && geo === box && Math.min(w, h, d) > 0.025) geo = padded
   const o = new T.Mesh(geo, typeof color === 'string' ? mat(color) : color)
   o.scale.set(w, h, d)
   o.position.set(x, y, z)
@@ -176,8 +181,92 @@ function profile(parent, color, rows) {
   g.computeVertexNormals()
   return part(parent, color, 0, 0, 0, 1, 1, 1, g)
 }
-// Bake opaque clothing and skin in bind space. Equipment keeps its own visibility.
-function bindRig(root, body) {
+// Project a tiled twill weave in bind space so it moves with the fabric.
+function fieldMaterial(camouflage) {
+  const n = 256,
+    data = new Uint8Array(n * n * 4)
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4
+      const u = ((x >> 3) * pi) / 16,
+        v = ((y >> 3) * pi) / 16
+      const patch =
+        Math.cos(u * 4 + Math.sin(v * 5)) +
+        Math.sin(v * 6 + Math.cos(u * 3)) +
+        Math.sin((v - u) * 9) * 0.47
+      const weave =
+        188 + ((x + y) % 4 < 2 ? 17 : -17) + 10 * Math.sin(x * 57 + y * 19)
+      const tint = camouflage
+        ? patch > 0.84
+          ? [0.6, 0.66, 0.69]
+          : patch < -0.51
+            ? [1.14, 1.19, 1.12]
+            : [0.93, 0.93, 0.86]
+        : [1, 1, 1]
+      for (let c = 0; c < 3; c++) data[i + c] = weave * tint[c]
+      data[i + 3] = 255
+    }
+  data.fill(255, 0, 4)
+  const fabric = new T.DataTexture(data, n, n)
+  fabric.wrapS = fabric.wrapT = T.RepeatWrapping
+  fabric.generateMipmaps = true
+  fabric.minFilter = T.LinearMipmapLinearFilter
+  fabric.magFilter = T.LinearFilter
+  fabric.needsUpdate = true
+  const material = clothMaterial.clone()
+  material.map = fabric
+  return material
+}
+const fieldKit = fieldMaterial(true),
+  plainKit = fieldMaterial(false)
+
+function tailoredMesh(bones, slots, coat, pants) {
+  const geometry = new T.BufferGeometry()
+  const pos = [],
+    color = [],
+    uv = [],
+    index = [],
+    weights = [],
+    faces = []
+  const fabrics = [new T.Color(pants), new T.Color(coat)]
+  for (let n = 0; n < garment.length; n += 7) {
+    const x = garment[n] / 10000,
+      y = garment[n + 1] / 10000,
+      z = garment[n + 2] / 10000
+    const a = garment[n + 3],
+      b = garment[n + 4],
+      w = garment[n + 5] / 255
+    const limb = a >= 2 || b >= 2
+    const fold = Math.sin(y * 110 + z * 19 + x * 9)
+    const tension = limb
+      ? Math.exp(-(((y - (y < 0.8 ? 0.49 : 1.06)) / 0.135) ** 2))
+      : 0
+    pos.push(x, y, z + fold * tension * 0.006)
+    uv.push((x + 0.53 * z) * 1.9, y * 1.9)
+    const shade = fabrics[garment[n + 6]]
+      .clone()
+      .multiplyScalar(
+        1.65 + fold * tension * 0.24 + 0.065 * Math.sin(131 * x + 54 * z),
+      )
+    color.push(shade.r, shade.g, shade.b)
+    index.push(bones.indexOf(slots[a]), bones.indexOf(slots[b]), 0, 0)
+    weights.push(1 - w, w, 0, 0)
+  }
+  for (let n = 0; n < quads.length; n += 4) {
+    const [a, b, c, d] = quads.subarray(n, n + 4)
+    faces.push(a, b, c, a, c, d)
+  }
+  geometry.setIndex(faces)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(color, 3))
+  geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4))
+  geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function bindRig(root, body, spine, joints, coat, pants, guard) {
   root.updateMatrixWorld(true)
   const bones = [],
     parts = []
@@ -189,6 +278,9 @@ function bindRig(root, body) {
       if (!mesh.isMesh || mesh.material !== clothMaterial) continue
       const geo = mesh.geometry.applyMatrix4(mesh.matrixWorld)
       const pos = geo.attributes.position
+      for (let k = 0; k < pos.count; k++) {
+        geo.attributes.uv.setXY(k, 0.5 / 256, 0.5 / 256)
+      }
       const index = new Uint16Array(pos.count * 4),
         weight = new Float32Array(pos.count * 4)
       const parent = bones.indexOf(b.parent)
@@ -215,7 +307,18 @@ function bindRig(root, body) {
       b.remove(mesh)
     }
   })
-  const mesh = new T.SkinnedMesh(mergeGeometries(parts), clothMaterial)
+  parts.push(
+    tailoredMesh(
+      bones,
+      [body, spine, ...joints.flatMap((j) => [j.upper, j.lower])],
+      coat,
+      pants,
+    ),
+  )
+  const mesh = new T.SkinnedMesh(
+    mergeGeometries(parts),
+    guard ? fieldKit : plainKit,
+  )
   root.add(mesh)
   mesh.bind(new T.Skeleton(bones))
   mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0.9, 0), 2.5)
@@ -279,19 +382,23 @@ function portrait(head, skin, id, beard, shadow) {
 
 // Map captured bone directions onto the two downward-pointing arm chains.
 // Blend at both ends so the same clip can start from either weapon pose.
-function strikePose(joints, spine, head, progress) {
-  const frame = progress * (jab.length - 1),
-    i = Math.min(jab.length - 2, Math.floor(frame))
-  const row = jab[i].map((v, k) =>
-    T.MathUtils.lerp(v, jab[i + 1][k], frame - i),
+function strikePose(joints, spine, head, progress, clip = jab) {
+  const frame = progress * (clip.length - 1),
+    i = Math.min(clip.length - 2, Math.floor(frame))
+  const row = clip[i].map((v, k) =>
+    T.MathUtils.lerp(v, clip[i + 1][k], frame - i),
   )
   const blend = T.MathUtils.smoothstep(
     Math.min(progress, 1 - progress),
     0,
     0.23,
   )
-  spine.rotation.y += row[0] * blend
-  head.rotation.y -= row[0] * blend * 0.8
+  if (clip === drawCut) {
+    spine.rotation.x += row[15] * blend * 0.43
+    spine.rotation.z -= row[13] * blend * 0.32
+  }
+  spine.rotation.y += row[0] * blend * (clip === jab ? 1 : 0.48)
+  head.rotation.y -= row[0] * blend * (clip === jab ? 0.8 : 0.38)
   for (const [arm, k] of [
     [joints[3], 1],
     [joints[2], 7],
@@ -307,8 +414,17 @@ function strikePose(joints, spine, head, progress) {
         .clone()
         .invert()
         .multiply(align(k + 3))
-    arm.upper.quaternion.slerp(upper, blend)
-    arm.lower.quaternion.slerp(lower, blend)
+    const amount =
+      blend *
+      (clip === drawCut
+        ? k === 7
+          ? 0.91
+          : 0.27
+        : clip === reaction
+          ? 0.63
+          : 1)
+    arm.upper.quaternion.slerp(upper, amount)
+    arm.lower.quaternion.slerp(lower, amount)
   }
 }
 
@@ -346,15 +462,6 @@ function human(type, id = 0) {
         ? '#edc89a'
         : '!#72ecd1'
   const oval = (o, c, x, y, z, w, h, d) => part(o, c, x, y, z, w, h, d, ball)
-  profile(body, coat, [
-    [0.84, 0.18, 0.13],
-    [0.96, 0.19, 0.135],
-    [1.1, 0.159, 0.116],
-    [1.29, 0.213, 0.14],
-    [1.39, 0.223, 0.125],
-    [1.45, 0.16, 0.098],
-    [1.47, 0.067, 0.076],
-  ])
   oval(body, skin, 0, 1.485, 0, 0.148, 0.195, 0.156)
   // A separate head pivot keeps the gaze independent of the shoulders.
   const head = new T.Bone()
@@ -504,6 +611,21 @@ function human(type, id = 0) {
       [1.51, 0.094, 0.098],
     ])
     oval(body, coat, 0, 1.35, -0.146, 0.343, 0.284, 0.14)
+    part(body, leather, 0, 1.226, -0.143, 0.262, 0.176, 0.084)
+    for (let row = 0; row < 3; row++) {
+      part(body, trim, 0, 1.161 + 0.037 * row, -0.186, 0.223, 0.019, 0.013)
+      for (const side of [-1, 1])
+        part(
+          body,
+          coat,
+          side * 0.073,
+          1.161 + 0.037 * row,
+          -0.195,
+          0.021,
+          0.024,
+          0.009,
+        )
+    }
     for (const s of [-1, 1])
       part(
         body,
@@ -578,40 +700,22 @@ function human(type, id = 0) {
     upper.position.set(s * (leg ? 0.096 : 0.219), leg ? 0.927 : 1.374, 0)
     lower.position.y = leg ? -0.427 : -0.318
     const cloth = leg ? pants : coat
-    oval(upper, cloth, 0, 0, 0, leg ? 0.188 : 0.15, 0.157, leg ? 0.209 : 0.17)
-    profile(
-      upper,
-      cloth,
-      leg
-        ? [
-            [-0.442, 0.069, 0.074],
-            [-0.33, 0.073, 0.084],
-            [-0.13, 0.095, 0.105],
-            [0, 0.09, 0.094],
-          ]
-        : [
-            [-0.32, 0.054, 0.058],
-            [-0.14, 0.072, 0.079],
-            [0, 0.074, 0.083],
-          ],
-    )
-    oval(lower, cloth, 0, 0, 0, leg ? 0.142 : 0.116, 0.134, leg ? 0.16 : 0.116)
-    profile(
-      lower,
-      cloth,
-      leg
-        ? [
-            [-0.403, 0.059, 0.068],
-            [-0.291, 0.061, 0.069],
-            [-0.142, 0.078, 0.083, -0.014],
-            [0, 0.068, 0.073],
-          ]
-        : [
-            [-0.255, 0.044, 0.046],
-            [-0.121, 0.057, 0.064],
-            [0, 0.055, 0.056],
-          ],
-    )
+    // Reinforced shoulder and knee panels sit above the continuous garment.
+    if (!leg) {
+      profile(upper, cloth, [
+        [-0.335, 0.047, 0.05],
+        [-0.23, 0.061, 0.063],
+        [-0.14, 0.071, 0.076],
+        [0.01, 0.065, 0.073],
+      ])
+      oval(lower, cloth, 0, 0, 0, 0.11, 0.11, 0.11)
+      profile(lower, cloth, [
+        [-0.275, 0.044, 0.044],
+        [-0.114, 0.056, 0.06],
+        [0, 0.05, 0.049],
+      ])
+    }
+    if (!civil && leg) oval(lower, cloth, 0, 0, 0, 0.139, 0.135, 0.151)
     let ankle
     if (!civil) {
       for (let k = 0; k < 3; k++) {
@@ -632,9 +736,9 @@ function human(type, id = 0) {
       ankle = new T.Bone()
       lower.add(ankle)
       ankle.position.y = -0.397
-      oval(ankle, leather, 0, 0, 0, 0.149, 0.177, 0.171)
-      oval(ankle, leather, 0, -0.036, 0.055, 0.159, 0.126, 0.27)
-      part(ankle, leather, 0, -0.082, 0.056, 0.148, 0.037, 0.243)
+      oval(ankle, leather, 0, 0, 0, 0.13, 0.163, 0.151)
+      oval(ankle, leather, 0, -0.036, 0.055, 0.139, 0.119, 0.27)
+      part(ankle, leather, 0, -0.082, 0.056, 0.14, 0.037, 0.255)
     } else {
       upper.rotation.z = s * 0.09
       part(upper, accent, 0, -0.168, 0, 0.151, 0.024, 0.166, cyl)
@@ -657,7 +761,7 @@ function human(type, id = 0) {
         oval(lower, leather, 0, -0.018, 0.066, 0.126, 0.178, 0.059)
         oval(lower, trim, 0, -0.018, 0.089, 0.099, 0.126, 0.03)
         for (const y of [-0.135, -0.254])
-          part(lower, leather, 0, y, 0, 0.163, 0.023, 0.173, cyl)
+          part(lower, leather, 0, y, 0, 0.132, 0.023, 0.142, cyl)
         for (let j = 0; j < 4; j++)
           part(
             ankle,
@@ -747,7 +851,7 @@ function human(type, id = 0) {
     spine.add(child)
   }
   body.add(spine)
-  bindRig(root, body)
+  bindRig(root, body, spine, joints, coat, pants, guard)
   const shade = part(
     root,
     new T.MeshBasicMaterial({
@@ -962,6 +1066,13 @@ function human(type, id = 0) {
           (guard && !p.firing ? 0.24 * Math.sin(t * 1.2 + id) * (1 - gait) : 0)
         head.rotation.x -= breath
         body.position.x += 0.031 * wave
+      }
+      if (p.attack) {
+        const progress = cutTime(beat, knifeContact, knifeDuration)
+        strikePose(joints, spine, head, progress, drawCut)
+        blade.rotation.x += 0.96 * strike
+      } else if (knife && elapsed > 0 && elapsed < 0.72) {
+        strikePose(joints, spine, head, elapsed / 0.72, reaction)
       }
       if (p.punch && !p.attack && !p.dead)
         strikePose(joints, spine, head, 1 - p.punch / 0.36)
@@ -2175,14 +2286,15 @@ export class View {
       const target = new T.Vector3(p.x, 1.42 + (p.y || 0), p.z)
       // Orbit toward the knife hand before testing the camera path for cover.
       const phase = m.body.attack && !s ? knifeDuration - m.body.attack : 0
-      const focus =
-        T.MathUtils.smoothstep(phase, 0, 0.37) *
-        (1 - T.MathUtils.smoothstep(phase, 0.59, knifeDuration))
+      const focus = this.reduced.matches
+        ? 0
+        : T.MathUtils.smoothstep(phase, 0, 0.37) *
+          (1 - T.MathUtils.smoothstep(phase, 0.59, knifeDuration))
       const side = Math.PI - p.yaw - 1.18 - yaw
       yaw += focus * Math.atan2(Math.sin(side), Math.cos(side))
       pitch += focus * (0.14 - pitch)
-      let reach = 4.2
-      for (let r = 0.25; r <= 4.2; r += 0.16) {
+      let reach = 4.2 - focus * (c.aspect < 1 ? 0.45 : 1.29)
+      for (let r = 0.25; r <= reach; r += 0.16) {
         const x = p.x - Math.sin(yaw) * r,
           z = p.z + Math.cos(yaw) * r
         if (

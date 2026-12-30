@@ -129,3 +129,11 @@ Press U or Stun within 1.7 metres of an unarmored patrol. Arun steps in for a le
 
 - The head in `portrait.js` is cropped and rescaled from the [MakeHuman hm08 base mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), explicitly released under CC0 by Data Collection AB, Joel Palmius and Jonas Hauquier. Skin shading, hair, equipment and costumes use game-generated materials and geometry.
 - The stun in `strike.js` uses chest yaw and arm directions sampled every second frame from frames 3891 through 3939 of [CMU boxing 14_01](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/014/14_01.bvh), retargeted to the game skeleton. BVH conversion by Bruce Hahne. [Usage and attribution](https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+### Full-body rig and knife animation
+
+The player, guards and civilians wear a continuous skinned garment derived from the CC0 [MakeHuman hm08 clothing helper](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj). The garment in `uniform.js` has 2,674 vertices. Each blends between two of ten joint slots. A procedural woven texture, camouflage for guards and rounded equipment sit on the existing stylized rig.
+
+For a rear takedown, press K when prompted. T queues a takeover after recovery. The camera moves closer on desktop, leaves additional space in portrait and stays in the normal gameplay view with reduced motion enabled.
+
+The paired action blends two separate CMU recordings with the game's authored footwork, weapon orientation and fall. [Swordplay 02_08](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/002/02_08.bvh) supplies frames 795–927 and [RugPullFall 90_18](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/090/90_18.bvh) supplies frames 76–160, sampled every third frame. Frame 843 aligns with contact at 0.4 seconds. The CMU attribution and conversion credits above apply to both recordings.
