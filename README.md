@@ -59,7 +59,7 @@ The campaign hub lets you choose any of four missions. Copy link shares the sele
 
 ### Knife takedowns
 
-Your character carries a knife in human form. Sneak behind a guard or hunter and use K or the Knife button when the gold prompt appears. The game checks the guard’s facing direction, distance, level and intervening cover. Once the animation finishes, stand within 2.6 metres of a fallen guard and press T. This works even with zero shadow charges. The body you leave behind remains vulnerable. The pistol targets living guards within 24 metres on your floor with clear sight. Nearby patrols investigate shots. You can take over each defeated guard once, including those shot with the pistol. The mission report counts takedowns. Civilians cannot be targeted.
+Your character carries a knife in human form. Sneak behind a guard or hunter and use K or the Knife button when the gold prompt appears. The game checks the guard’s facing direction, distance, level and intervening cover. Press T during a takedown to control that guard automatically after the animation. Press T again during the strike to cancel. For a later takeover, stand within 2.6 metres of a fallen guard and press T. This works even with zero shadow charges. The body you leave behind remains vulnerable. The pistol targets living guards within 24 metres on your floor with clear sight. Nearby patrols investigate shots. You can take over each defeated guard once, including those shot with the pistol. The mission report counts takedowns. Civilians cannot be targeted.
 
 ### Patrol awareness and Echo
 

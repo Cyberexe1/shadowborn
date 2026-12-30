@@ -4,6 +4,8 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 import {
   Mission,
+  knifeDuration,
+  knifeContact,
   dist,
   sites,
   touches,
@@ -45,7 +47,7 @@ const guide = `<b>GUNFIRE</b>   Guards shoot on sight. Each hit costs one of thr
 
 <b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. In Classic mode, a guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
 
-<b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. Wait for the guard to fall.
+<b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. Press T during the strike to take control as the guard falls. Press T again to cancel.
 
 <b>FALLEN GUARD</b>   Stand nearby and press T to control a fallen guard once for 60 seconds. Drag to aim. A red ring marks your target. Click, tap Fire or press Space to shoot. Shots attract patrols. T or Q returns you to your exposed body. Civilians are never targets.
 
@@ -548,6 +550,7 @@ function result() {
 }
 function action(code) {
   if (home || paused || m.death) return
+  if (code === 'KeyT' && m.queueControl()) return
   if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
   if (code === 'KeyT') {
     if (m.controlFallen()) sound(210, 550)
@@ -1006,8 +1009,12 @@ function hud() {
   const fallen = m.fallenTarget()
   for (const [code] of controls) $('touch' + code).hidden = !!m.host
   $('touchSpace').hidden = !m.host
-  $('touchKeyT').hidden = !m.host && !fallen
-  $('touchKeyT').textContent = m.host ? 'Release' : 'Control'
+  $('touchKeyT').hidden = !m.host && !fallen && !m.body.attack
+  $('touchKeyT').textContent = m.host
+    ? 'Release'
+    : m.body.queued
+      ? 'Cancel'
+      : 'Control'
   $('touchKeyG').hidden = !!m.host || !d || !!m.puppet
   $('touchKeyC').hidden =
     !!m.host || (d && (!target || target.type !== 'lift' || m.city || f === 0))
@@ -1015,9 +1022,12 @@ function hud() {
   $('touchKeyR').hidden = !d || !!m.host
   $('touchKeyK').classList.toggle('ready', !!ready)
   $('prompt').classList.toggle('ready', !!ready)
-  $('prompt').textContent =
-    m.host || m.body.attack
-      ? ''
+  $('prompt').textContent = m.host
+    ? ''
+    : m.body.attack
+      ? m.body.queued
+        ? 'Control queued · T to cancel'
+        : 'T · Take control after strike'
       : fallen
         ? 'T · Control fallen guard · 60s'
         : ready
@@ -1093,7 +1103,12 @@ function loop(ms) {
       }
       if (m.host && (!m.shot || m.time - m.shot.time > 0.18))
         m.host.yaw = Math.PI - yaw
-      if (!m.death && attack > 0.72 && m.body.attack <= 0.72) sound(105, 34)
+      if (
+        !m.death &&
+        attack > knifeDuration - knifeContact &&
+        m.body.attack <= knifeDuration - knifeContact
+      )
+        sound(105, 34)
       if (m.death) {
         if ($('loss').hidden) {
           if (m.death.shooter) gunshot()

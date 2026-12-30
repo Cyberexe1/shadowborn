@@ -2,6 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   floors,
+  knifeDuration,
+  knifeContact,
   sites,
   clear,
   dist,
@@ -397,6 +399,7 @@ function human(type, id = 0) {
   }
   if (!civil) part(body, leather, 0, 1.01, 0, 0.399, 0.067, 0.287, cyl)
   let gun, muzzle
+  let blade
   const joints = []
   for (let i = 0; i < 4; i++) {
     const leg = i < 2,
@@ -498,7 +501,7 @@ function human(type, id = 0) {
       }
     }
     if (hero && !leg && s === -1) {
-      const knife = new T.Group()
+      const knife = (blade = new T.Group())
       lower.add(knife)
       knife.position.set(-0.018, -0.314, 0.031)
       knife.rotation.z = -0.48
@@ -626,24 +629,32 @@ function human(type, id = 0) {
           : -0.33 - 0.43 * gait - 0.45 * sprint
       }
       // Approach, wind up, make contact, then let go and recover.
-      const beat = p.attack ? 1.12 - p.attack : 0
+      const beat = p.attack ? knifeDuration - p.attack : 0
       const ease = (a, b, x) => T.MathUtils.smoothstep(x, a, b)
-      const reach = ease(0, 0.32, beat) * (1 - ease(0.66, 1.12, beat))
+      const reach = ease(0, 0.32, beat) * (1 - ease(0.66, knifeDuration, beat))
       const wind = ease(0, 0.21, beat) * (1 - ease(0.25, 0.42, beat))
       const strike = ease(0.24, 0.4, beat) * (1 - ease(0.53, 0.82, beat))
       const pull = ease(0.4, 0.6, beat) * (1 - ease(0.64, 0.96, beat))
+      const plant = ease(0, 0.17, beat) * (1 - ease(0.17, 0.34, beat))
+      const recover = ease(0.44, 0.58, beat) * (1 - ease(0.58, 0.79, beat))
+      if (blade) {
+        blade.rotation.set(
+          -0.6 - 0.95 * wind + 0.46 * strike - 0.45 * pull,
+          0.52 - 0.9 * strike,
+          -0.48 + 0.8 * wind + 0.55 * strike,
+        )
+      }
       const knife = p.weapon === 'knife' && p.droppedAt == null
-      const elapsed = p.dead ? p.fall - (knife ? 0.4 : 0) : -1
+      const elapsed = p.dead ? p.fall - (knife ? knifeContact : 0) : -1
       const buckle = ease(0, 0.29, elapsed) * (1 - ease(0.29, 0.65, elapsed))
       const fall = ease(0.16, 0.72, elapsed)
       head.rotation.y = hero ? 0.115 * Math.sin(t * 1.32) : 0.06 * Math.sin(t)
       head.rotation.x =
         -body.rotation.x * 0.65 + 0.025 * Math.sin(t * 1.7) + strike * 0.24
-      body.rotation.x += 0.11 * reach + 0.09 * strike - 0.16 * buckle
+      body.rotation.x += 0.045 * reach + 0.04 * strike - 0.16 * buckle
       body.rotation.y +=
-        -0.42 * wind + 0.46 * strike + 0.17 * pull + 0.37 * buckle
-      body.position.z =
-        (p.approach || 0) * reach + 0.04 * strike + 0.13 * buckle
+        -0.34 * wind + 0.25 * strike - 0.12 * pull + 0.37 * buckle
+      body.position.z = 0.035 * strike + 0.13 * buckle
       const impact = Math.sin(fall * pi)
       body.rotation.z = fall * fall * (3 - 2 * fall) * 1.53 + 0.035 * wave
       body.rotation.x += 0.32 * impact
@@ -657,16 +668,16 @@ function human(type, id = 0) {
         gun.rotation.x = 1.57
       }
       body.position.y += fall * 0.18
-      body.position.x = 0.26 * fall
+      body.position.x = 0.26 * fall - 0.085 * reach + 0.045 * plant
       for (const { upper, lower, s, leg } of joints) {
         if (!leg) {
           upper.rotation.z = s * (0.12 + 0.18 * fall + 0.25 * buckle)
           if (hero) {
             if (s === -1) {
-              upper.rotation.x += 0.46 * wind - 1.31 * strike - 0.48 * pull
+              upper.rotation.x += 0.64 * wind - 1.08 * strike - 0.24 * pull
               upper.rotation.z +=
-                -0.13 - 0.68 * wind + 0.24 * strike - 0.44 * pull
-              lower.rotation.x -= 1.32 * wind + 0.14 * strike + 0.94 * pull
+                -0.13 - 0.53 * wind + 0.29 * strike - 0.54 * pull
+              lower.rotation.x -= 1.66 * wind + 0.39 * strike + 1.18 * pull
             } else {
               upper.rotation.x -= 1.35 * reach
               lower.rotation.x -= 0.28 * reach
@@ -678,6 +689,9 @@ function human(type, id = 0) {
             lower.rotation.x = -1.12
           }
         } else {
+          const lift = s < 0 ? plant : recover
+          upper.rotation.x -= 0.63 * lift
+          lower.rotation.x += 0.81 * lift
           lower.rotation.x +=
             fall * 0.68 +
             impact * 0.83 +
@@ -742,7 +756,7 @@ class ImpactEffects {
           : m.time -
             p.deadAt +
             (death?.age || 0) -
-            (p.weapon === 'knife' ? 0.4 : 0)
+            (p.weapon === 'knife' ? knifeContact : 0)
       if (a < 0) continue
       if (a > 0.38) {
         const r = Math.min(0.84, (a - 0.38) * 0.8)
@@ -1493,11 +1507,13 @@ export class View {
     } else {
       const target = new T.Vector3(p.x, 1.42 + (p.y || 0), p.z)
       // Orbit toward the knife hand before testing the camera path for cover.
+      const phase = m.body.attack && !s ? knifeDuration - m.body.attack : 0
       const focus =
-        m.body.attack && !s
-          ? Math.sin((Math.PI * m.body.attack) / 1.12) ** 2
-          : 0
-      yaw -= focus * 0.92
+        T.MathUtils.smoothstep(phase, 0, 0.37) *
+        (1 - T.MathUtils.smoothstep(phase, 0.59, knifeDuration))
+      const side = Math.PI - p.yaw - 1.18 - yaw
+      yaw += focus * Math.atan2(Math.sin(side), Math.cos(side))
+      pitch += focus * (0.14 - pitch)
       let reach = 4.2
       for (let r = 0.25; r <= 4.2; r += 0.16) {
         const x = p.x - Math.sin(yaw) * r,
@@ -1528,7 +1544,7 @@ export class View {
       )
       if (focus && reach > 1.3) {
         c.translateZ(-Math.min(1.25, reach * 0.36) * focus)
-        const center = 0.4 + (m.body.approach || 0)
+        const center = 0.33
         const aim = new T.Vector3(
           p.x + center * Math.sin(p.yaw),
           1.04,

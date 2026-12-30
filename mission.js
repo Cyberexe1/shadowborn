@@ -1,3 +1,9 @@
+export const knifeDuration = 1.12
+export const knifeContact = 0.4
+function stepProgress(remaining) {
+  const u = clamp((knifeDuration - remaining) / 0.34, 0, 1)
+  return u * u * (3 - 2 * u)
+}
 export const dist = (a, b) =>
   Math.hypot(a.x - b.x, a.z - b.z, ((a.f || 0) - (b.f || 0)) * 4.8)
 export const point = (x, z, f = 0) => ({ x, z, f })
@@ -492,7 +498,7 @@ export class Mission {
       }
     }
   }
-  fallenTarget() {
+  fallenTarget(preferred = null) {
     if (
       this.detached ||
       this.body.attack > 0 ||
@@ -506,20 +512,27 @@ export class Mission {
         .filter(
           (g) =>
             g.dead &&
+            (!preferred || preferred === g) &&
             !g.spent &&
-            this.time - g.deadAt >= 1.12 &&
+            this.time - g.deadAt + 1e-8 >=
+              (g.weapon === 'knife' ? knifeDuration : 0.72) &&
             dist(this.body, g) < 2.6 &&
             clear(this.body, g),
         )
         .sort((a, b) => dist(a, this.body) - dist(b, this.body))[0] || null
     )
   }
-  controlFallen() {
+  queueControl() {
+    if (!this.body.attack || this.death || this.outcome) return false
+    this.body.queued = !this.body.queued
+    return true
+  }
+  controlFallen(preferred = null) {
     if (this.host) {
       this.recall()
       return true
     }
-    const g = this.fallenTarget()
+    const g = this.fallenTarget(preferred)
     if (!g) {
       this.say('Stand beside a fallen guard in human form.')
       return false
@@ -623,8 +636,10 @@ export class Mission {
       return false
     }
     this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
-    this.body.attack = 1.12
-    this.body.approach = dist(this.body, g) - 0.57
+    this.body.attack = knifeDuration
+    this.body.victim = g
+    this.body.queued = false
+    this.body.approach = dist(this.body, g) - 0.69
     g.yaw = this.body.yaw
     this.defeat(g, 'knife')
     this.noteTime = 0
@@ -796,6 +811,8 @@ export class Mission {
     if (g) g.yaw = angle
     this.walking = this.running = this.crouch = false
     this.body.attack = 0
+    this.body.queued = false
+    this.body.victim = null
     this.body.dead = true
     this.death = { shooter: g, age: 0, height: this.body.y || 0 }
     this.heat = 100
@@ -834,7 +851,27 @@ export class Mission {
     }
     const a = this.actor,
       b = this.body
-    b.attack = Math.max(0, (b.attack || 0) - dt)
+    if (b.attack > 0) {
+      const before = b.attack
+      b.attack = Math.max(0, before - dt)
+      const stride =
+        b.approach * (stepProgress(b.attack) - stepProgress(before))
+      const gap = dist(b, b.victim) || 1
+      move(
+        b,
+        ((b.victim.x - b.x) * stride) / gap,
+        ((b.victim.z - b.z) * stride) / gap,
+      )
+      if (!b.attack) {
+        const victim = b.victim
+        b.victim = null
+        if (b.queued) {
+          b.queued = false
+          this.controlFallen(victim)
+          return
+        }
+      }
+    }
     this.air = Math.max(0, this.air - dt)
     b.y = 8 * this.air * (0.68 - this.air)
     this.crouch = crouch && !this.detached

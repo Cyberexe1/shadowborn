@@ -701,3 +701,41 @@ test('pistol respects walls and floors, and the exposed body can still die', () 
   assert.equal(m.host, null)
   assert.equal(m.lives, 2)
 })
+
+test('knife step stays planted and queued control picks the struck guard', () => {
+  const m = new Mission('city')
+  const [g, other] = m.guards
+  m.guards = [g, other]
+  Object.assign(g, point(0, 18.6, 3), { yaw: Math.PI })
+  Object.assign(other, point(0.2, 19.3, 3), { dead: true, deadAt: -3 })
+  assert.ok(m.takedown())
+  assert.ok(m.queueControl())
+  wait(m, 0.45)
+  const planted = m.body.z
+  assert.ok(planted < 19.4 && planted > 19.2)
+  assert.equal(m.host, null)
+  wait(m, 0.7)
+  assert.equal(m.host, g)
+  assert.equal(m.body.z, planted)
+  assert.ok(m.left > 59.9)
+  assert.ok(!other.spent)
+})
+test('cancel or death during a knife strike clears the pending takeover', () => {
+  for (const die of [true, false]) {
+    const m = new Mission('city')
+    const g = m.guards[0]
+    m.guards = [g]
+    Object.assign(g, point(0, 19, 3), { yaw: Math.PI })
+    assert.ok(m.takedown())
+    m.queueControl()
+    if (die) {
+      m.shoot(null, 0)
+      wait(m, 3)
+      assert.ok(m.respawn())
+    } else m.queueControl()
+    wait(m, 1.3)
+    assert.equal(m.host, null)
+    assert.ok(!g.spent)
+    assert.equal(m.lives, die ? 2 : 3)
+  }
+})
