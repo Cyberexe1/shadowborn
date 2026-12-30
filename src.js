@@ -438,25 +438,43 @@ $('share').onclick = async () => {
 const stories = [
   [
     'Mira',
-    'You walked out of Blacksite with two shadows. I stayed behind to hide the others.',
+    'Remember the night you locked those gates, big brother?',
+    'I was following orders. Tonight I’m getting you all out.',
+    'Mira hands you a radio. Three more voices are calling from inside Blacksite.',
   ],
   [
-    'Control',
-    'The trackers are live. Disable them before the evacuation team gives up on us.',
+    'Ira',
+    'They sealed the lifts. Your old badge still work?',
+    'No. But my shadow can reach the terminals.',
+    'A street address flashes on the last terminal. Lantern Row, District 03.',
   ],
   [
     'Asha',
-    'The lab moved our families to Lantern Row. The hunters came after dark.',
+    'They moved us here after dark. The hunters followed.',
+    'Keep away from the windows. I’ll take the rooftops.',
+    'A rescue pilot breaks radio silence. Someone has scrambled the landing codes.',
   ],
   [
     'Nila',
-    'I heard Dr Sen on the patrol radio. She is alive, somewhere beyond the ridge.',
+    'The pilot needs a patrol code. We have three minutes.',
+    'I’ll borrow a uniform. And the man inside it.',
+    'The pilot plays a recording from across the ridge. Dr Sen is still alive.',
   ],
   [
     'Dr Sen',
-    'I made the Warden from the part of you that stayed behind. Come north. Bring everyone home.',
+    'I built the Warden from the shadow you left behind.',
+    'Then it knows why I came back. Open the ward.',
+    'The last stretcher crosses the forest line. For once, the radio is quiet.',
   ],
 ]
+function caption(i, reply) {
+  const [sender, message, answer] = stories[i]
+  $('speaker').textContent = reply
+    ? 'ARUN'
+    : sender.toUpperCase() + '  /  RADIO'
+  $('line').textContent = reply ? answer : message
+  $('heading').hidden = reply
+}
 const perks = ['', 'reach', 'quick', 'calm']
 const xp = () =>
   operations.reduce((sum, o) => sum + 100 * read(o.key + 'Saved'), 0)
@@ -547,13 +565,13 @@ $('skip').onclick = skip
 function deploy() {
   start()
   const i = operations.indexOf(operation())
-  m.intro = 5
+  m.intro = 8
   $('hud').hidden = true
   $('story').hidden = false
   $('chapter').textContent =
     'CHAPTER 0' + (i + 1) + '   /   ' + operation().place
   $('heading').textContent = operation().name
-  $('line').textContent = stories[i].join('  —  ')
+  caption(i, false)
 }
 function saveRun() {
   if (m.safe === 3) {
@@ -776,7 +794,7 @@ function result() {
         : m.outcome === 'Signal lost'
           ? 'The patrol found your body. Next time, detach behind cover. Your rescued civilians made it out.'
           : m.safe === 3
-            ? 'The last civilian clears the perimeter. Three names disappear from the missing list. Your shadow stays beside you.'
+            ? stories[operations.indexOf(operation())][3]
             : 'The transport leaves before the final sweep. You saved lives, but the rescue is incomplete.'
   dialog(
     m.outcome,
@@ -1375,9 +1393,12 @@ function hud() {
         : m.crouch
           ? 'Crouching'
           : 'Physical'
-  $('charges').innerHTML = [0, 1, 2]
-    .map((i) => '<i class="' + (i < m.charges ? 'lit' : '') + '"></i>')
-    .join('')
+  const charges = $('charges')
+  if (charges.dataset.value !== String(m.charges)) {
+    charges.dataset.value = m.charges
+    for (let i = 0; i < 3; i++)
+      charges.children[i].classList.toggle('lit', i < m.charges)
+  }
   $('power').textContent = m.gunner
     ? m.gunner.loading
       ? 'Reloading…'
@@ -1581,7 +1602,10 @@ function loop(ms) {
   ambience()
   if (!paused) {
     if (m.intro > 0) {
+      const before = m.intro
       m.intro = Math.max(0, m.intro - dt)
+      if (before > 4 && m.intro <= 4)
+        caption(operations.indexOf(operation()), true)
       if (!m.intro) skip()
       view.draw(m, ms / 1000, yaw, pitch, false)
       requestAnimationFrame(loop)

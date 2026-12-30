@@ -1,3 +1,4 @@
+import { bendLeg, footCycle } from './motion'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
@@ -87,17 +88,20 @@ function batch(root) {
     root.remove(o)
   }
   for (const [material, geos] of buckets) {
-    const geo = mergeGeometries(
-      geos.map((g) => (g.index ? g.toNonIndexed() : g)),
-    )
+    for (const g of geos)
+      if (!g.index)
+        g.setIndex(
+          Array.from({ length: g.attributes.position.count }, (_, i) => i),
+        )
+    const geo = mergeGeometries(geos)
     root.add(new T.Mesh(geo, material))
   }
 }
-function groundTexture() {
+function groundTexture(forest = false) {
   const can = document.createElement('canvas')
   can.width = can.height = 512
   const c = can.getContext('2d')
-  c.fillStyle = '#66757b'
+  c.fillStyle = forest ? '#909675' : '#66757b'
   c.fillRect(0, 0, 512, 512)
   for (let i = 0; i < 28000; i++) {
     c.fillStyle = Math.random() < 0.5 ? '#ffffff15' : '#00000024'
@@ -110,7 +114,36 @@ function groundTexture() {
   }
   c.strokeStyle = '#121821aa'
   c.lineWidth = 3
-  c.strokeRect(0, 0, 512, 512)
+  if (!forest) c.strokeRect(0, 0, 512, 512)
+  else {
+    // Wrap the leaf layer across tile boundaries.
+    const leaves = ['#50452988', '#ccac5d99', '#38442788', '#d3c97d88']
+    for (let j = 0; j < 2400; j++) {
+      const x = Math.random() * 512,
+        y = Math.random() * 512,
+        angle = Math.random() * Math.PI
+      c.fillStyle = leaves[j % 4]
+      for (const dx of [0, x < 256 ? 512 : -512])
+        for (const dy of [0, y < 256 ? 512 : -512]) {
+          if (
+            (dx && Math.min(x, 512 - x) > 8) ||
+            (dy && Math.min(y, 512 - y) > 8)
+          )
+            continue
+          c.beginPath()
+          c.ellipse(
+            x + dx,
+            y + dy,
+            2 + (j % 6),
+            1 + (j % 2),
+            angle,
+            0,
+            2 * Math.PI,
+          )
+          c.fill()
+        }
+    }
+  }
   const tex = new T.CanvasTexture(can)
   tex.colorSpace = T.SRGBColorSpace
   tex.wrapS = tex.wrapT = T.RepeatWrapping
@@ -141,9 +174,53 @@ function profile(parent, color, rows) {
   g.computeVertexNormals()
   return part(parent, color, 0, 0, 0, 1, 1, 1, g)
 }
+// Bake opaque clothing and skin in bind space. Equipment keeps its own visibility.
+function bindRig(root, body) {
+  root.updateMatrixWorld(true)
+  const bones = [],
+    parts = []
+  body.traverse((n) => {
+    if (n.isBone) bones.push(n)
+  })
+  bones.forEach((b, i) => {
+    for (const mesh of [...b.children]) {
+      if (!mesh.isMesh || mesh.material !== clothMaterial) continue
+      const geo = mesh.geometry.applyMatrix4(mesh.matrixWorld)
+      const pos = geo.attributes.position
+      const index = new Uint16Array(pos.count * 4),
+        weight = new Float32Array(pos.count * 4)
+      const parent = bones.indexOf(b.parent)
+      const hinge =
+        parent >= 0 && (b.position.y === -0.427 || b.position.y === -0.318)
+      for (let n = 0; n < pos.count; n++) {
+        const mix = hinge
+          ? 0.32 *
+            (1 -
+              T.MathUtils.smoothstep(
+                Math.abs(pos.getY(n) - b.matrixWorld.elements[13]),
+                0,
+                0.074,
+              ))
+          : 0
+        index[n * 4] = i
+        index[n * 4 + 1] = Math.max(0, parent)
+        weight[n * 4] = 1 - mix
+        weight[n * 4 + 1] = mix
+      }
+      geo.setAttribute('skinIndex', new T.BufferAttribute(index, 4))
+      geo.setAttribute('skinWeight', new T.BufferAttribute(weight, 4))
+      parts.push(geo)
+      b.remove(mesh)
+    }
+  })
+  const mesh = new T.SkinnedMesh(mergeGeometries(parts), clothMaterial)
+  root.add(mesh)
+  mesh.bind(new T.Skeleton(bones))
+  mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0.9, 0), 2.5)
+}
 function human(type, id = 0) {
   const root = new T.Group(),
-    body = new T.Group()
+    body = new T.Bone()
   root.add(body)
   const guard = type === 'guard',
     civil = type === 'civil',
@@ -190,6 +267,37 @@ function human(type, id = 0) {
   body.add(head)
   head.position.y = 1.5
   const face = (c, x, y, z, w, h, d) => oval(head, c, x, y, z, w, h, d)
+  const lids = new T.Group()
+  head.add(lids)
+  lids.position.y = 0.131
+  if (!shadow) {
+    for (const side of [-1, 1]) {
+      oval(lids, skin, side * 0.037, 0, 0.098, 0.037, 0.014, 0.01)
+      face(
+        '#805044',
+        side * 0.039,
+        0.121,
+        0.096,
+        0.031,
+        0.002,
+        0.004,
+      ).rotation.z = side * 0.1
+      face(hair, side * 0.051, 0.149, 0.089, 0.029, 0.005, 0.012).rotation.z =
+        -side * 0.24
+      if (hero || guard)
+        for (let k = 0; k < 6; k++)
+          face(
+            hair,
+            side * (0.081 + 0.002 * k),
+            0.158 - k * 0.008,
+            0.045 - k * 0.003,
+            0.019,
+            0.018,
+            0.025,
+          )
+    }
+    batch(lids)
+  }
   const faceMesh = profile(head, clothMaterial, [
     [0.017, 0.028, 0.036, 0.059],
     [0.026, 0.05, 0.061, 0.04],
@@ -517,6 +625,21 @@ function human(type, id = 0) {
           ],
     )
     let ankle
+    if (!civil) {
+      for (let k = 0; k < 3; k++) {
+        const cuff = oval(
+          upper,
+          cloth,
+          0,
+          -0.245 - k * 0.022,
+          0,
+          leg ? 0.17 : 0.129,
+          0.038,
+          leg ? 0.176 : 0.147,
+        )
+        cuff.rotation.z = s * (k % 2 ? -0.14 : 0.14)
+      }
+    }
     if (leg) {
       ankle = new T.Bone()
       lower.add(ankle)
@@ -636,6 +759,7 @@ function human(type, id = 0) {
     spine.add(child)
   }
   body.add(spine)
+  bindRig(root, body)
   const shade = part(
     root,
     new T.MeshBasicMaterial({
@@ -654,7 +778,15 @@ function human(type, id = 0) {
   let lastPose,
     phase = 0,
     gait = 0,
-    duck = 0
+    duck = 0,
+    run = 0,
+    forward = 1,
+    sideways = 0
+  const cycle = {},
+    angles = {}
+  const inverseHip = new T.Quaternion(),
+    foot = new T.Vector3()
+
   return {
     root,
     body,
@@ -679,17 +811,33 @@ function human(type, id = 0) {
           ) *
             blend
         : yaw
+      const dx = p.x - root.position.x,
+        dz = p.z - root.position.z
       root.position.set(p.x, p.y || 0, p.z)
       const speed = delta && same ? Math.min(7, distance / delta) : 0
       gait += ((moving ? Math.min(1, speed / 1.1) : 0) - gait) * blend
       duck += ((crouch ? 1 : 0) - duck) * blend
       if (p.dead || p.preview) {
-        duck = 0
-        gait = 0
+        duck = run = gait = sideways = 0
+        forward = 1
       }
+      if (same && moving && distance > 1e-5) {
+        const theta = root.rotation.y
+        forward +=
+          ((dx * Math.sin(theta) + dz * Math.cos(theta)) / distance - forward) *
+          blend
+        sideways +=
+          ((dx * Math.cos(theta) - dz * Math.sin(theta)) / distance -
+            sideways) *
+          blend
+      }
+      run += (T.MathUtils.smoothstep(speed, 3.9, 6.2) - run) * blend
+      const sprint = run * gait
+      const stride =
+        (1.43 + 0.7 * run - 0.32 * duck - 0.27 * Math.abs(sideways)) *
+        (guard && speed < 2 ? 0.82 : 1)
       if (same && moving)
-        phase += distance * (speed > 4.5 ? 2.75 : guard ? 5.1 : 3.95)
-      const sprint = Math.min(1, Math.max(0, (speed - 3) / 3)) * gait
+        phase = (phase + (distance * 2 * pi) / stride) % (2 * pi)
       const wave = Math.sin(phase) * gait,
         airborne = Math.min(1, (p.y || 0) * 3)
       body.position.y =
@@ -805,6 +953,12 @@ function human(type, id = 0) {
       const alive = !p.dead && !p.attack && !p.preview
       insignia.visible = !!p.commander
       visor.visible = !!p.boss
+      const blink = (t + 1.3 + id * 0.751) % 4.3
+      lids.visible = !shadow && (p.dead || blink < 0.165)
+      if (lids.visible)
+        lids.scale.y = p.dead ? 1 : Math.sin((blink * pi) / 0.165)
+      if (p.preview) head.rotation.y += 0.12 * Math.sin(0.72 * t)
+
       const breath = alive
         ? Math.sin(t * 2.55 + id) * (0.012 + 0.015 * sprint)
         : 0
@@ -820,8 +974,46 @@ function human(type, id = 0) {
         head.rotation.x -= breath
         body.position.x += 0.031 * wave
       }
+      const grounded = alive && !p.y && !p.punch
+      if (grounded) {
+        // Bend at the waist instead of rotating the entire model around the boots.
+        spine.rotation.x += body.rotation.x
+        body.rotation.x = 0
+        body.rotation.z *= 0.45
+        body.position.y =
+          -0.012 -
+          0.218 * duck -
+          gait * (0.079 + 0.035 * sprint) * Math.sin(phase + 1.45) ** 2
+        body.position.z = -0.088 * duck
+        inverseHip.copy(body.quaternion).invert()
+      }
       for (const j of joints) {
         if (!j.ankle) continue
+        j.upper.rotation.z = 0
+        j.ankle.rotation.z = 0
+        if (grounded) {
+          footCycle(phase / (2 * pi), j.s, stride, sprint, cycle)
+          const step = cycle.z * gait
+          foot.set(
+            j.s * (0.103 + 0.032 * duck) + sideways * step,
+            0.105 + cycle.lift * gait,
+            forward * step + j.s * (0.035 + 0.065 * duck) * (1 - gait),
+          )
+          foot
+            .sub(body.position)
+            .applyQuaternion(inverseHip)
+            .sub(j.upper.position)
+          bendLeg(-foot.y, foot.z, foot.x, angles)
+          j.upper.rotation.set(angles.hip, 0, angles.roll, 'ZXY')
+          j.lower.rotation.x = angles.knee
+          j.ankle.rotation.set(
+            -angles.hip - angles.knee + cycle.toe * gait,
+            0,
+            -angles.roll - body.rotation.z,
+            'XYZ',
+          )
+          continue
+        }
         const toe = Math.max(0, j.s * Math.cos(phase)) * gait
         j.ankle.rotation.x = alive
           ? -(j.upper.rotation.x + j.lower.rotation.x + body.rotation.x) +
@@ -1215,6 +1407,7 @@ function castShadow() {
   return { o, ink }
 }
 
+const districtFog = { 5: '#244539', 6: '#55413a', 7: '#264749', 8: '#352952' }
 function frontier(g, f, walls, texture) {
   const slab = (...args) => part(g, ...args)
   const tint = ['!#a9efbc', '!#ffb775', '!#97ece6', '!#d994ff'][f - 5]
@@ -1312,6 +1505,17 @@ function frontier(g, f, walls, texture) {
         slab(tint, side * 3, 0.022, z, 0.12, 0.02, 1.6)
         if (f === 6) {
           slab(steel, side * 12.7, 4.8, z, 0.15, 2.2, 0.16)
+          for (let j = 0; j < 5; j++) {
+            slab(
+              '#ebb364',
+              side * (4 + j * 0.36),
+              0.021,
+              z,
+              0.15,
+              0.014,
+              0.86,
+            ).rotation.y = side * 0.46
+          }
           slab('#ad5241', side * 12.1, 5.4, z, 1.2, 0.65, 0.05)
         }
       }
@@ -1336,12 +1540,39 @@ function frontier(g, f, walls, texture) {
       slab('#eeeddf', x + 0.82, 0.91, z, 0.57, 0.2, 1.13, ball)
       for (const a of [-1, 1]) slab(steel, x + a * 1.13, 0.45, z, 0.08, 0.91, d)
       slab(steel, x + 1, 1.22, z - 0.61, 0.04, 2.45, 0.05)
+      slab(steel, x + 1, 1.55, z - 0.6, 0.62, 0.38, 0.1)
+      const pulse = [0, 0, 0.028, -0.05, 0.12, -0.07, 0, 0, 0.025, 0]
+      pulse.forEach((v, i) => {
+        const slope = v - (pulse[i - 1] || 0)
+        slab(
+          tint,
+          x + 0.76 + i * 0.053,
+          1.55 + v - slope / 2,
+          z - 0.54,
+          Math.hypot(0.053, slope),
+          0.014,
+          0.01,
+        ).rotation.z = Math.atan2(slope, 0.053)
+      })
       slab('#8aaba9', x + 1, 2.12, z - 0.61, 0.26, 0.46, 0.14)
     } else if (type === 'pod') {
       slab('#465c83', x, 1.55, z, 1.53, 3.1, 1.53, cyl)
       for (const h of [0.3, 1.32, 2.7])
         slab(tint, x, h, z, 1.68, 0.095, 1.68, cyl)
       slab(steel, x, 0.2, z, w, 0.4, d)
+      for (let i = 0; i < 8; i++) {
+        const a = (i * pi) / 4
+        slab(
+          steel,
+          x + 0.78 * Math.sin(a),
+          1.53,
+          z + 0.78 * Math.cos(a),
+          0.075,
+          2.95,
+          0.075,
+          cyl,
+        )
+      }
       slab(steel, x, 3.15, z, w, 0.4, d)
     } else {
       const h = type === 'wall' ? 5 : type === 'bunker' ? 2.45 : 1.45
@@ -1387,6 +1618,7 @@ export class View {
     this.camera = new T.PerspectiveCamera(62, 1, 0.065, 140)
     this.scene = new T.Scene()
     this.scene.background = new T.Color('#142633')
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)')
     this.scene.fog = new T.FogExp2('#193341', 0.032)
     this.scene.add(new T.HemisphereLight(0xb5e5ff, 0x697c8e, 1.75))
     this.moon = new T.DirectionalLight(0x9ed7ff, 2.15)
@@ -1475,11 +1707,14 @@ export class View {
     })
     part(this.beam, glow, 0, 0.28, 0, 9.6, 0.55, 0.12)
     const texture = groundTexture()
-    this.terrainTexture = texture
-    this.levels = floors.map((walls, f) => {
+
+    this.levels = Array(floors.length).fill(null)
+    this.makeLevel = (f) => {
+      const walls = floors[f]
       const g = new T.Group()
       this.scene.add(g)
-      if (f >= 5) return g
+      if (f >= 5)
+        return frontier(g, f, walls, f === 5 ? groundTexture(true) : texture)
       if (f > 2) return district(g, f, walls, texture)
       const floor = new T.MeshStandardMaterial({
         map: texture,
@@ -1610,7 +1845,7 @@ export class View {
       else part(g, '#23343c', 0, 4.2, 0, 33, 0.25, 23)
       batch(g)
       return g
-    })
+    }
     this.hatches = passages.map((pair) =>
       pair.map((a) => {
         const hatch = new T.Group()
@@ -1782,9 +2017,17 @@ export class View {
       f = p.f,
       s = m.detached,
       c = this.camera
-    if (f >= 5 && !this.levels[f].children.length)
-      frontier(this.levels[f], f, floors[f], this.terrainTexture)
-    this.levels.forEach((v, i) => (v.visible = f === i))
+    if (!this.levels[f]) {
+      const level = (this.levels[f] = this.makeLevel(f))
+      level.updateMatrixWorld(true)
+      level.traverse((node) => {
+        node.matrixAutoUpdate = false
+        node.matrixWorldAutoUpdate = false
+      })
+    }
+    this.levels.forEach((v, i) => {
+      if (v) v.visible = f === i
+    })
     this.hatches.forEach((pair, i) =>
       pair.forEach((h) => (h.visible = i === f && m.access.has(i))),
     )
@@ -1806,7 +2049,9 @@ export class View {
     this.torch.intensity = menu ? 12 : 22
     this.torch.color.set(s ? 0xbd86ff : menu ? 0xffdfb8 : 0xb3fff3)
     this.moon.intensity = s ? 1.15 : m.dark[f] > 0 ? 0.33 : 2.1
-    this.scene.fog.color.set(s ? '#463462' : m.lockdown ? '#592731' : '#193341')
+    this.scene.fog.color.set(
+      s ? '#463462' : m.lockdown ? '#592731' : (districtFog[f] ?? '#193341'),
+    )
     this.scene.background.set(m.lockdown ? '#48202b' : '#142633')
     this.moon.color.set(m.lockdown ? 0xff8866 : 0x9ed7ff)
     const drone = m.drone(f)
@@ -1821,31 +2066,32 @@ export class View {
     this.beam.visible = m.lockdown && !m.dark[f]
     this.beam.position.z = m.sweep
     this.human.root.visible = m.body.f === f
-    this.human.pose(
-      m.death
-        ? { ...m.body, fall: m.death.age }
-        : m.armed && !s
-          ? {
-              ...m.body,
-              armed: true,
-              controlled: true,
-              firing: !m.body.attack,
-              shotAge: m.shot?.shooter === m.body ? m.time - m.shot.time : 1,
-            }
-          : m.body,
-      t,
-      (!s && m.walking) || !!m.command,
-      s || m.crouch,
-    )
+    if (!menu && this.human.root.visible)
+      this.human.pose(
+        m.death
+          ? { ...m.body, fall: m.death.age }
+          : m.armed && !s
+            ? {
+                ...m.body,
+                armed: true,
+                controlled: true,
+                firing: !m.body.attack,
+                shotAge: m.shot?.shooter === m.body ? m.time - m.shot.time : 1,
+              }
+            : m.body,
+        t,
+        (!s && m.walking) || !!m.command,
+        s || m.crouch,
+      )
     this.spirit.root.visible = s && !m.puppet && !m.host
-    this.spirit.pose(m.player, t, m.walking)
+    if (this.spirit.root.visible) this.spirit.pose(m.player, t, m.walking)
     this.double.root.visible = !!m.clone && m.clone.f === f && !menu
     if (m.clone) this.double.pose(m.clone, t, false)
     this.enemy.root.visible = !!m.rogue && m.rogue.f === f && !menu
     if (m.rogue) this.enemy.pose(m.rogue, t, true)
     this.walkers.forEach((w, i) => {
       w.root.visible = !menu && f === 3
-      if (f === 3) w.pose(m.walkers[i], t + i, true)
+      if (w.root.visible) w.pose(m.walkers[i], t + i, true)
     })
     this.guards.forEach((o, i) => {
       const a = m.guards[i]
@@ -1853,6 +2099,7 @@ export class View {
       o.root.visible = !menu && a.f === f
       const { o: shade, ink } = this.casts[i]
       shade.visible = o.root.visible && !a.dead && a !== m.puppet
+      if (!o.root.visible) return
       if (shade.visible) {
         const e = shadowEnd(a)
         shade.position.set(a.x, 0.059, a.z)
@@ -1898,7 +2145,8 @@ export class View {
     })
     this.civs.forEach((o, i) => {
       const a = m.civs[i]
-      o.root.visible = a.f === f && a.state !== 'safe'
+      o.root.visible = !menu && a.f === f && a.state !== 'safe'
+      if (!o.root.visible) return
       o.pose(a, t, a.state === 'following' && m.walking, a.state === 'waiting')
     })
     const pulse = m.pulse,
@@ -1998,9 +2246,19 @@ export class View {
       this.human.root.visible = true
     }
     if (!menu && m.intro > 0) {
-      const u = m.intro / 5
-      c.position.set(p.x + u * 6, 2.8 + u * 6, p.z + 4 - u * 12)
-      c.lookAt(p.x, 1.3, p.z - 1)
+      const u = this.reduced.matches
+        ? 0.5
+        : (m.intro > 4 ? m.intro - 4 : m.intro) / 4
+      if (m.intro > 4) {
+        c.position.set(p.x + 1.6 + u * 1.4, 2.5 + u * 1.5, p.z + 2.25)
+        c.lookAt(p.x, 1, p.z - Math.min(2, c.aspect * 0.8))
+      } else {
+        this.torch.position.set(p.x - 1.3, 2.55, p.z - 1.95)
+        this.torch.color.set(0xffdfc2)
+        this.torch.intensity = 14
+        c.position.set(p.x + 0.48, 1.58, p.z - 1.38 - u * 0.34)
+        c.lookAt(p.x + (c.aspect > 1 ? 0.5 : 0), 1.34, p.z)
+      }
     }
     this.effects.draw(m, this.guards, f, this.human)
     this.renderer.render(this.scene, c)

@@ -1,3 +1,4 @@
+import { bendLeg, footCycle } from './motion.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mission, point, passages, solid, dist } from './mission.js'
@@ -1037,4 +1038,36 @@ test('reach and calm perks, corruption resistance and rescue reduction', () => {
   m.civs[0].state = 'following'
   wait(m, 0.1)
   assert.equal(m.corruption, 57)
+})
+
+test('hip, knee and roll reach crouching, lateral and reverse foot targets', () => {
+  for (const [drop, z, x] of [
+    [0.59, 0.22, 0.09],
+    [0.72, -0.25, -0.17],
+    [0.78, 0, 0.12],
+  ]) {
+    const { hip, knee, roll } = bendLeg(drop, z, x)
+    const v = 0.427 * Math.cos(hip) + 0.397 * Math.cos(hip + knee)
+    assert.ok(Math.abs(v * Math.cos(roll) - drop) < 1e-6)
+    assert.ok(Math.abs(v * Math.sin(roll) - x) < 1e-6)
+    assert.ok(
+      Math.abs(-0.427 * Math.sin(hip) - 0.397 * Math.sin(hip + knee) - z) <
+        1e-6,
+    )
+  }
+})
+test('leg solver stays finite at full extension and folded poses', () => {
+  for (const d of [0, 0.001, 0.824, 1.5])
+    assert.ok(Object.values(bendLeg(d, 0, 0)).every(Number.isFinite))
+})
+test('alternating boots hold ground speed through stance and lift on return', () => {
+  for (const run of [0, 1]) {
+    const stride = 1.43 + 0.7 * run
+    const sample = (p, s = 1) => footCycle(p, s, stride, run)
+    assert.equal(sample(0.2).lift, 0)
+    assert.ok(Math.abs(sample(0.1).z - sample(0.3).z - 0.2 * stride) < 1e-6)
+    assert.ok(sample(0.25, -1).lift > 0.09)
+    assert.deepEqual(sample(0.25, -1), sample(0.75))
+    assert.deepEqual(sample(1), sample(0))
+  }
 })

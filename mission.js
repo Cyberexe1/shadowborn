@@ -1,3 +1,20 @@
+const rescueLines = {
+  Mira: 'You came back. I knew you would.',
+  Dev: 'Nine guards. I counted twice.',
+  Noor: 'I kept the records dry.',
+  Ira: 'That siren means the gates are closing.',
+  Kabir: 'I can walk. Keep moving.',
+  Zoya: 'I copied the address.',
+  Asha: 'Every light in this street went out at once.',
+  Ravi: 'I saw them on the bridge.',
+  Leela: 'Watch the roofline.',
+  Nila: 'I heard Sen on the radio.',
+  Omar: 'That drone keeps circling back.',
+  Sana: 'I can hear the pilot now.',
+  Jai: 'The trees are thick enough to hide us.',
+  Anya: 'They emptied the ward at dawn.',
+  'Dr Sen': 'I owe you the truth, Arun.',
+}
 export const aimDelay = 1.35
 export const knifeDuration = 1.12
 export const knifeContact = 0.4
@@ -1371,7 +1388,13 @@ export class Mission {
       t.ref.state = 'following'
       Object.assign(t.ref, point(p.x, p.z, p.f))
       t.ref.steps = 0
-      this.say(t.name + ' follows you. Reach the green extraction zone.')
+      this.say(
+        t.name +
+          ' · “' +
+          rescueLines[t.name] +
+          '” • Escort to green extraction.',
+        4,
+      )
       return
     }
     if (t.type === 'exit') {

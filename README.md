@@ -114,3 +114,9 @@ Choose between using a fallen guard as a host and taking the pistol. Each gun st
 Partial rescues create local checkpoints at extraction. Continue restores saved rescues, patrol positions, ammunition, lives, elapsed time, corruption and route access. Temporary effects reset. Refreshing loses progress since the checkpoint. Each additional civilian in a mission's best record earns 100 XP. Choose one skill in Skills & settings. Reach extends detachments to 40 seconds. Quick Hands reloads in 0.72 seconds. Calm cuts each corruption increase by six. Settings also offer ESDF controls, look sensitivity and three resolution presets.
 
 Sound is optional. It mixes an original 12-second instrumental loop with gameplay effects. Radio speech depends on the browser's speech synthesis support. The game uses procedural, articulated Three.js characters and real-time camera introductions. Press Space to skip.
+
+### Campaign presentation and character motion
+
+Each operation opens with an eight-second radio exchange. Skip with Space or the on-screen button. The mission clock starts after the exchange. The reduced-motion preference holds both camera shots still. Each complete evacuation leads into the next chapter, while corruption determines the ending.
+
+The original stylized characters use a skinned mesh with animated bones. Walking, sprinting, strafing and crouching use a distance-driven stride and a two-link leg solver in `motion.js`. Levels are built on first entry and reused. Run `npm test` for the mission and gait tests.
