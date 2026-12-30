@@ -72,3 +72,9 @@ While detached, press G or tap Echo to create a ten-metre distraction at your sh
 Lethal mode is the default. A guard who sees your physical body fires immediately. Each mission starts with three lives. Each hit or full exposure costs one life. After three seconds you respawn at extraction with three seconds of protection. Completed rescues, spent resources and patrol states persist. Civilians you were escorting wait where you left them. Losing the third life starts the mission over with a fresh clock, patrols and charges. Records from previous runs are kept. A detached shadow is invisible to ordinary patrols, but the body it leaves behind remains vulnerable. Hunters can still interrupt a shadow link.
 
 Use Esc or the pause button and select **Restart in Classic** for the slower exposure rules. You can switch back with **Restart in Lethal**. This choice is saved locally. Gunshots follow the sound toggle. Both modes include animated impacts for knife takedowns.
+
+### Moving and surviving as a fallen guard
+
+Move with WASD or the joystick. A light stick input walks slowly. Shift sprints. Drag to aim or hold Ctrl while moving to strafe. F or Focus faces the guard closest to firing, or the nearest visible patrol if nobody is aiming. Use Space, click, or tap Fire to shoot.
+
+Your disguise holds until you fire. Patrols that identify the shooter take 1.35 seconds to aim. The countdown and red arcs show when and where they will fire. Block their view to reset their aim, shoot back, or release with T. Witnesses who only see a teammate fall investigate that location. Losing the controlled guard returns you to your body with no life deducted. Your original body remains vulnerable.

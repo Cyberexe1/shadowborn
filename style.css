@@ -976,3 +976,28 @@ h2 {
   letter-spacing: 2px;
   margin-bottom: 3px;
 }
+#notice.incoming {
+  background: #361316ef;
+  color: #ffdfca;
+  border: 1px solid #ff7964;
+  letter-spacing: 1.2px;
+  font-weight: bold;
+  box-shadow: 0 0 24px #f32c1e40;
+}
+@media (max-height: 600px) {
+  #watch {
+    top: 25%;
+    width: 135px;
+    padding: 5px;
+    letter-spacing: 0.3px;
+  }
+  #watch #bodyFeed {
+    display: none;
+  }
+  #watch #danger {
+    font-size: 9px;
+  }
+  #status {
+    bottom: 31%;
+  }
+}

@@ -730,8 +730,10 @@ class ImpactEffects {
   draw(m, guards, f) {
     const death = m.death,
       age = death?.age ?? Infinity
-    const shot = death ? null : m.shot
-    const shotAge = shot ? m.time - shot.time : death?.shooter ? age : Infinity
+    const shot = death ? null : m.counter || m.shot
+    const shotAge =
+      m.counter?.age ??
+      (shot ? m.time - shot.time : death?.shooter ? age : Infinity)
     this.light.intensity = shotAge < 0.15 ? 15 * (1 - shotAge / 0.15) : 0
     this.flash.visible = this.tracer.visible = shotAge < 0.135
     if (this.flash.visible) {
@@ -749,14 +751,22 @@ class ImpactEffects {
     let drops = 0,
       pools = 0
     for (const p of [...m.guards, m.body]) {
-      if (!p.dead || p.f !== f || p === m.host || p.droppedAt != null) continue
+      if (
+        !p.dead ||
+        p.f !== f ||
+        p === m.host ||
+        (p.droppedAt != null && p !== m.counter?.hit)
+      )
+        continue
       const a =
-        p === m.body
-          ? age
-          : m.time -
-            p.deadAt +
-            (death?.age || 0) -
-            (p.weapon === 'knife' ? knifeContact : 0)
+        p === m.counter?.hit
+          ? m.counter.age
+          : p === m.body
+            ? age
+            : m.time -
+              p.deadAt +
+              (death?.age || 0) -
+              (p.weapon === 'knife' ? knifeContact : 0)
       if (a < 0) continue
       if (a > 0.38) {
         const r = Math.min(0.84, (a - 0.38) * 0.8)
@@ -1384,7 +1394,7 @@ export class View {
     this.renderer.setSize(innerWidth, innerHeight)
   }
   draw(m, t, yaw, pitch, menu) {
-    const p = m.actor,
+    const p = m.counter?.hit || m.actor,
       f = p.f,
       s = m.detached,
       c = this.camera
@@ -1463,11 +1473,16 @@ export class View {
           : a.dead
             ? {
                 ...a,
-                fall: m.time - (a.droppedAt ?? a.deadAt) + (m.death?.age || 0),
+                fall:
+                  a === m.counter?.hit
+                    ? m.counter.age
+                    : m.time - (a.droppedAt ?? a.deadAt) + (m.death?.age || 0),
               }
-            : m.death?.shooter === a
-              ? { ...a, firing: true, shotAge: m.death.age }
-              : a,
+            : a.aim > 0 || m.counter?.shooter === a
+              ? { ...a, firing: true, shotAge: m.counter?.age ?? 1 }
+              : m.death?.shooter === a
+                ? { ...a, firing: true, shotAge: m.death.age }
+                : a,
         t + i,
         a === m.host
           ? m.walking
@@ -1558,7 +1573,7 @@ export class View {
         c.lookAt(normal.lerp(aim, focus))
       }
       if (reach < 1)
-        (m.puppet || m.host
+        (m.puppet || m.host || m.counter
           ? this.guards[m.guards.indexOf(p)]
           : s
             ? this.spirit

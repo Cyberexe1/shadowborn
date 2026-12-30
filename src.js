@@ -4,6 +4,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 import {
   Mission,
+  aimDelay,
   knifeDuration,
   knifeContact,
   dist,
@@ -49,7 +50,7 @@ const guide = `<b>GUNFIRE</b>   Guards shoot on sight. Each hit costs one of thr
 
 <b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. Press T during the strike to take control as the guard falls. Press T again to cancel.
 
-<b>FALLEN GUARD</b>   Stand nearby and press T to control a fallen guard once for 60 seconds. Drag to aim. A red ring marks your target. Click, tap Fire or press Space to shoot. Shots attract patrols. T or Q returns you to your exposed body. Civilians are never targets.
+<b>FALLEN GUARD</b>   Stand nearby and press T to control a fallen guard once for 60 seconds. Drag to aim. A red ring marks your target. Click, tap Fire or press Space to shoot. Shift sprints. Press F or Focus to face the most urgent visible threat. Shots can reveal your disguise. Break sight before the red timer runs out or the guard will be shot and you will return to your body. T or Q returns you to your exposed body. Civilians are never targets.
 
 <b>DEAD AIR</b>   Detach with Q and step into a guard’s violet shadow. Press R to copy the rescue codes and reveal the survivors. If needed, E at the street relay in person recovers the codes for 45 seconds. Avoid the orange drone circle. Cut power to ground the local drone for 25 seconds.
 
@@ -550,6 +551,7 @@ function result() {
 }
 function action(code) {
   if (home || paused || m.death) return
+  if (m.counter && !['Escape', 'KeyH'].includes(code)) return
   if (code === 'KeyT' && m.queueControl()) return
   if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
   if (code === 'KeyT') {
@@ -557,6 +559,14 @@ function action(code) {
     return
   }
   if (m.host) {
+    if (code === 'KeyF') {
+      const target = m.focusTarget()
+      if (!target) return m.say('No patrol in sight', 1)
+      yaw = Math.atan2(target.x - m.host.x, m.host.z - target.z)
+      pitch = 0.2
+      m.host.yaw = Math.PI - yaw
+      return
+    }
     if (code === 'Space' && m.fire(yaw)) gunshot()
     if (!['Escape', 'KeyH', 'Tab', 'KeyQ'].includes(code)) return
   }
@@ -679,6 +689,8 @@ for (const [code, text] of controls) {
   el.onclick = () => action(code)
   $('pad').append(el)
 }
+const normalKeys = $('keys').innerHTML
+let guardMode = false
 const stick = $('stick')
 function joystick(e) {
   if (!stick.hasPointerCapture(e.pointerId)) return
@@ -784,13 +796,26 @@ function radar(el, p, small) {
       0.58,
     )
   for (const a of m.guards) {
-    if (a.dead || a.f !== p.f || (!small && a.tag < m.time && dist(p, a) > 8))
+    if (
+      a.dead ||
+      a.f !== p.f ||
+      (!small && !a.aim && a.tag < m.time && dist(p, a) > 8)
+    )
       continue
     if (a.freeze > 0 || m.puppet === a) {
       dot(a, '#97dcff', 0.52)
       continue
     }
-    if (a.clue) {
+    if (a.aim > 0) {
+      c.save()
+      c.strokeStyle = '#ff524b'
+      c.lineWidth = 0.24
+      c.beginPath()
+      c.moveTo(a.x, a.z)
+      c.lineTo(m.host.x, m.host.z)
+      c.stroke()
+      c.restore()
+    } else if (a.clue) {
       c.save()
       c.strokeStyle = '#ffca7e'
       c.lineWidth = 0.16
@@ -853,7 +878,30 @@ function hud() {
     d = m.detached,
     c = marks.getContext('2d')
   c.clearRect(0, 0, innerWidth, innerHeight)
+  const danger = m.guards.reduce((high, g) => Math.max(high, g.aim || 0), 0)
+  const threat = danger > 0
+  if (guardMode !== !!m.host) {
+    guardMode = !!m.host
+    $('keys').innerHTML = guardMode
+      ? '<b>WASD</b> Move · <b>Shift</b> Sprint · <b>Drag</b> Aim · <b>F</b> Focus · <b>Space</b> Fire · <b>T</b> Release'
+      : normalKeys
+  }
   if (m.host) {
+    // Show the bearing of each attacker even outside the camera view.
+    for (const g of m.guards) {
+      if (!g.aim) continue
+      const bearing = Math.atan2(g.x - p.x, p.z - g.z) - yaw
+      const radius = Math.min(innerWidth, innerHeight) * 0.16
+      c.save()
+      c.translate(innerWidth / 2, innerHeight / 2)
+      c.rotate(bearing)
+      c.strokeStyle = '#ff634c'
+      c.lineWidth = 3 + (4 * g.aim) / aimDelay
+      c.beginPath()
+      c.arc(0, 0, radius, -Math.PI / 2 - 0.18, -Math.PI / 2 + 0.18)
+      c.stroke()
+      c.restore()
+    }
     const lock = m.aimTarget(yaw)
     const [x, y] = (lock && view.project(lock, 1.22)) || [
       innerWidth / 2,
@@ -879,23 +927,26 @@ function hud() {
     if (
       !a.dead &&
       a.f === f &&
-      (a.tag > m.time ||
+      (a.aim > 0 ||
+        a.tag > m.time ||
         a.sees ||
         ((d || a.clue) && clear(p, a) && dist(p, a) < 10))
     )
       label(
         c,
         a,
-        a.clue
-          ? '? ' + a.clue.cause.toUpperCase()
-          : a.hunter && a !== m.puppet
-            ? 'HUNTER'
-            : a === m.puppet
-              ? 'CONTROL'
-              : a.sees
-                ? '! DETECTED'
-                : '◇  ' + Math.round(dist(a, p)) + ' m',
-        a.clue ? '#ffca7e' : '#ff7970',
+        a.aim > 0
+          ? '! AIMING'
+          : a.clue
+            ? '? ' + a.clue.cause.toUpperCase()
+            : a.hunter && a !== m.puppet
+              ? 'HUNTER'
+              : a === m.puppet
+                ? 'CONTROL'
+                : a.sees
+                  ? '! DETECTED'
+                  : '◇  ' + Math.round(dist(a, p)) + ' m',
+        a.aim > 0 ? '#ff6559' : a.clue ? '#ffca7e' : '#ff7970',
         2.3,
       )
   for (const a of m.civs)
@@ -956,7 +1007,14 @@ function hud() {
             : 'Return to street'
           : 'Search other floors'
   $('rescue').textContent = m.safe + '/3 safe • ' + m.team.length + ' following'
-  $('notice').textContent = m.noteTime > 0 ? m.hint : ''
+  $('notice').classList.toggle('incoming', threat || !!m.counter)
+  $('notice').textContent = m.counter
+    ? 'Guard down'
+    : threat
+      ? 'TAKE COVER · ' + (aimDelay - danger).toFixed(1) + 's'
+      : m.noteTime > 0
+        ? m.hint
+        : ''
   $('watch').hidden = !d
   if (d) {
     radar($('bodyFeed'), m.body, true)
@@ -970,7 +1028,9 @@ function hud() {
   const reporting = m.report?.until > m.time
   const clue = m.guards.find((g) => g.clue && g.f === f && dist(p, g) < 8)
   $('signal').textContent = m.host
-    ? 'Space · Fire / T · Release'
+    ? threat
+      ? 'F · Face attacker'
+      : 'F · Focus / Space · Fire'
     : reporting
       ? m.report.text
       : clue
@@ -983,8 +1043,13 @@ function hud() {
               ? 'Loud · 4 m'
               : 'Quiet'
   $('signal').classList.toggle('warn', !!(reporting || clue || m.running))
-  $('heat').textContent =
-    m.invulnerable > 0
+  $('heat').textContent = m.host
+    ? threat
+      ? 'Targeted'
+      : m.guards.some((g) => g.engaged)
+        ? 'In cover'
+        : 'Disguised'
+    : m.invulnerable > 0
       ? 'Protected ' + Math.ceil(m.invulnerable) + 's'
       : m.heat > 0
         ? 'Exposure ' + Math.ceil(m.heat) + '%'
@@ -993,8 +1058,9 @@ function hud() {
           : m.dark[f] > 0
             ? 'Dark ' + Math.ceil(m.dark[f]) + 's'
             : 'Hidden'
-  $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
-  $('meter').firstElementChild.style.width = m.heat + '%'
+  $('heat').style.color = threat || m.heat > 0 ? '#ff886b' : '#a7f1d9'
+  $('meter').firstElementChild.style.width =
+    (threat ? (100 * danger) / aimDelay : m.heat) + '%'
   $('clock').textContent = m.airRaid
     ? 'AIR ' + time(Math.ceil(m.remaining))
     : m.lockdown
@@ -1008,6 +1074,8 @@ function hud() {
   const ready = m.knifeTarget()
   const fallen = m.fallenTarget()
   for (const [code] of controls) $('touch' + code).hidden = !!m.host
+  $('touchKeyF').hidden = false
+  $('touchKeyF').textContent = m.host ? 'Focus' : 'Scan'
   $('touchSpace').hidden = !m.host
   $('touchKeyT').hidden = !m.host && !fallen && !m.body.attack
   $('touchKeyT').textContent = m.host
@@ -1022,55 +1090,56 @@ function hud() {
   $('touchKeyR').hidden = !d || !!m.host
   $('touchKeyK').classList.toggle('ready', !!ready)
   $('prompt').classList.toggle('ready', !!ready)
-  $('prompt').textContent = m.host
-    ? ''
-    : m.body.attack
-      ? m.body.queued
-        ? 'Control queued · T to cancel'
-        : 'T · Take control after strike'
-      : fallen
-        ? 'T · Control fallen guard · 60s'
-        : ready
-          ? 'K · Knife takedown'
-          : m.puppet
-            ? m.radioUsed
-              ? 'WASD · Control guard / R · Release'
-              : 'E · Stand down / R · Release'
-            : d && !m.possessed && m.guards.some((a) => touches(a, p))
-              ? 'R · Possess guard'
-              : target
-                ? {
-                    lift: m.city
-                      ? f === 3
-                        ? 'E · Climb to roof'
-                        : 'E · Descend to street'
-                      : (f < 2 ? 'E ↑ Up  ' : '') +
-                        (f > 0 ? 'C ↓ Down' : '') +
-                        ' · Lift',
-                    memory: selected
-                      ? m.unlocked[f]
-                        ? 'Tracker offline'
-                        : d
-                          ? 'V · Decode tracker'
-                          : 'E · Override −20s or Q then V'
-                      : 'V · Read shadow memory',
-                    civilian: d
-                      ? 'E · Mark civilian'
-                      : 'E · Escort ' + target.name,
-                    lure: 'E · Distract patrols',
-                    lights:
-                      m.airRaid && !m.unlocked[3] && f === 3 && !d
-                        ? 'E · Override codes −45s'
-                        : 'E · Cut lights',
-                    exit: m.safe
-                      ? 'E · Extract early'
-                      : m.city
-                        ? 'Safe zone · Bring civilians here'
-                        : 'Green zone · Bring civilians here',
-                  }[target.type]
-                : d && m.left < 6
-                  ? 'Recall imminent · Q'
-                  : ''
+  $('prompt').textContent =
+    m.host || m.counter
+      ? ''
+      : m.body.attack
+        ? m.body.queued
+          ? 'Control queued · T to cancel'
+          : 'T · Take control after strike'
+        : fallen
+          ? 'T · Control fallen guard · 60s'
+          : ready
+            ? 'K · Knife takedown'
+            : m.puppet
+              ? m.radioUsed
+                ? 'WASD · Control guard / R · Release'
+                : 'E · Stand down / R · Release'
+              : d && !m.possessed && m.guards.some((a) => touches(a, p))
+                ? 'R · Possess guard'
+                : target
+                  ? {
+                      lift: m.city
+                        ? f === 3
+                          ? 'E · Climb to roof'
+                          : 'E · Descend to street'
+                        : (f < 2 ? 'E ↑ Up  ' : '') +
+                          (f > 0 ? 'C ↓ Down' : '') +
+                          ' · Lift',
+                      memory: selected
+                        ? m.unlocked[f]
+                          ? 'Tracker offline'
+                          : d
+                            ? 'V · Decode tracker'
+                            : 'E · Override −20s or Q then V'
+                        : 'V · Read shadow memory',
+                      civilian: d
+                        ? 'E · Mark civilian'
+                        : 'E · Escort ' + target.name,
+                      lure: 'E · Distract patrols',
+                      lights:
+                        m.airRaid && !m.unlocked[3] && f === 3 && !d
+                          ? 'E · Override codes −45s'
+                          : 'E · Cut lights',
+                      exit: m.safe
+                        ? 'E · Extract early'
+                        : m.city
+                          ? 'Safe zone · Bring civilians here'
+                          : 'Green zone · Bring civilians here',
+                    }[target.type]
+                  : d && m.left < 6
+                    ? 'Recall imminent · Q'
+                    : ''
   $('mtitle').textContent = document.body.classList.contains('large')
     ? 'TAP TO CLOSE'
     : 'RADAR'
@@ -1090,19 +1159,25 @@ function loop(ms) {
         dz = Math.sin(yaw) * right - Math.cos(yaw) * forward
       const steps = Math.ceil(dt * 60)
       const wasDown = !!m.death
+      const counter = m.counter
       const attack = m.body.attack
       for (let i = 0; i < steps; i++) {
         m.update(
           dt / steps,
           dx,
           dz,
-          keys.has('ShiftLeft'),
+          keys.has('ShiftLeft') || keys.has('ShiftRight'),
           mobileCrouch || keys.has('ControlLeft'),
+          drag || keys.has('ControlLeft') ? yaw : null,
         )
-        if (!wasDown && m.death) break
+        if ((!wasDown && m.death) || m.counter !== counter) break
       }
-      if (m.host && (!m.shot || m.time - m.shot.time > 0.18))
-        m.host.yaw = Math.PI - yaw
+      if (!counter && m.counter) {
+        gunshot()
+        keys.clear()
+        joy = [0, 0]
+        stick.firstElementChild.style.transform = ''
+      }
       if (
         !m.death &&
         attack > knifeDuration - knifeContact &&

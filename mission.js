@@ -1,3 +1,4 @@
+export const aimDelay = 1.35
 export const knifeDuration = 1.12
 export const knifeContact = 0.4
 function stepProgress(remaining) {
@@ -182,6 +183,7 @@ export class Mission {
     this.lethal = lethal
     this.death = null
     this.host = null
+    this.counter = null
     this.shot = null
     this.invulnerable = 0
     this.lives = 3
@@ -362,6 +364,10 @@ export class Mission {
   }
   recall() {
     if (this.host) {
+      for (const g of this.guards) {
+        g.engaged = false
+        g.aim = 0
+      }
       this.host.droppedAt = this.time
       this.host = null
       this.shot = null
@@ -542,8 +548,20 @@ export class Mission {
     this.left = 60
     this.shot = null
     this.command = null
-    this.say('Guard linked • Aim with drag • Space to fire • T releases', 3)
+    this.say('Disguised • F to face a patrol • Fire breaks cover', 3)
     return true
+  }
+  // Prefer the patrol closest to firing, then the nearest visible target.
+  focusTarget() {
+    if (!this.host) return null
+    const p = this.host
+    return (
+      this.guards
+        .filter((g) => !g.dead && dist(p, g) <= 24 && clear(p, g))
+        .sort(
+          (a, b) => (b.aim || 0) - (a.aim || 0) || dist(a, p) - dist(b, p),
+        )[0] || null
+    )
   }
   aimTarget(yaw) {
     if (!this.host) return null
@@ -596,9 +614,47 @@ export class Mission {
       this.say('Patrol down', 1)
     }
     this.noise(p, 14, 'Gunshot')
+    // Only patrols that can identify the shooter return fire. Witnesses
+    // with sight of just the victim investigate the impact instead.
+    for (const g of this.guards) {
+      if (g.dead || g.freeze > 0 || g.f !== p.f) continue
+      const witness = target && dist(g, target) <= 12 && clear(g, target)
+      const bearing = Math.atan2(p.x - g.x, p.z - g.z)
+      const noticed =
+        dist(g, p) <= 14 || witness || Math.cos(bearing - g.yaw) > 0.65
+      if (noticed && dist(g, p) <= 24 && clear(g, p)) {
+        g.engaged = true
+        this.investigate(g, p, 'Gunshot', 6)
+      } else if (witness) this.investigate(g, target, 'Patrol down', 6)
+    }
+    return true
+  }
+  returnFire(g, dt) {
+    const p = this.host
+    if (!p || !g.engaged || dist(g, p) > 24 || !clear(g, p)) {
+      g.aim = 0
+      return false
+    }
+    g.yaw = Math.atan2(p.x - g.x, p.z - g.z)
+    g.sees = false
+    g.aim = (g.aim || 0) + dt
+    g.clue = {
+      ...point(p.x, p.z, p.f),
+      cause: 'Gunshot',
+      start: this.time,
+      until: this.time + 5,
+    }
+    if (g.aim >= aimDelay - 1e-8) {
+      this.recall()
+      this.counter = { shooter: g, hit: p, age: 0 }
+      this.walking = false
+      this.say('Controlled guard down • Back in your body', 2.4)
+    }
     return true
   }
   defeat(g, weapon) {
+    g.aim = 0
+    g.engaged = false
     g.clue = null
     g.dead = true
     g.weapon = weapon
@@ -820,7 +876,15 @@ export class Mission {
   get restartDue() {
     return this.death !== null && this.death.age >= 3 - 1e-8
   }
-  update(dt, dx, dz, fast, crouch) {
+  update(dt, dx, dz, fast, crouch, aimYaw = null) {
+    if (this.counter) {
+      this.counter.age += dt
+      if (this.counter.age >= 0.8) {
+        this.counter.hit.droppedAt = this.time - 0.8
+        this.counter = null
+      }
+      return
+    }
     if (this.death) {
       this.death.age += dt
       this.body.y = Math.max(0, this.death.height - 5 * this.death.age ** 2)
@@ -876,7 +940,9 @@ export class Mission {
     b.y = 8 * this.air * (0.68 - this.air)
     this.crouch = crouch && !this.detached
     const speed = this.host
-      ? 4.3
+      ? fast
+        ? 6.2
+        : 4.3
       : this.puppet
         ? 3
         : this.detached
@@ -888,16 +954,23 @@ export class Mission {
               : 3.95
     const len = Math.hypot(dx, dz)
     this.walking = len > 0.1 && !b.attack
+    const firing = this.host && this.shot && this.time - this.shot.time < 0.18
+    const aiming = this.host && aimYaw != null
+    if (aiming && !firing) a.yaw = Math.PI - aimYaw
     const oldX = b.x,
       oldZ = b.z
     if (this.walking) {
-      a.yaw = Math.atan2(dx, dz)
+      if (!aiming && !firing) a.yaw = Math.atan2(dx, dz)
+      const stride = (dt * speed * (this.host ? Math.min(1, len) : 1)) / len
+      const beforeX = a.x,
+        beforeZ = a.z
       move(
         a,
-        (dx / len) * dt * speed,
-        (dz / len) * dt * speed,
+        dx * stride,
+        dz * stride,
         this.detached && !this.puppet && !this.host,
       )
+      if (this.host) this.walking = a.x !== beforeX || a.z !== beforeZ
     }
     this.running =
       !this.detached &&
@@ -963,6 +1036,11 @@ export class Mission {
       g.freeze -= dt
       if (g === this.puppet || g.freeze > 0) {
         g.sees = false
+        g.aim = 0
+        continue
+      }
+      if (this.returnFire(g, dt)) {
+        if (this.counter) return
         continue
       }
       const d = dist(b, g),
