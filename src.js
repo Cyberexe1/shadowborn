@@ -36,11 +36,14 @@ function size() {
 }
 size()
 window.addEventListener('resize', size)
-const guide = `<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
+let lethal = read('shadowbornClassic') !== 1
+const guide = `<b>GUNFIRE</b>   Guards shoot on sight. One hit ends the run, including when your body is unattended. The mission restarts after three seconds. Switch to Classic in the pause menu for the original exposure rules.
+
+<b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
 <b>SOUND</b>   Sprinting draws guards within 4 m. Walk or crouch for silence. Press G while detached to cast an Echo within 10 m. It costs one shadow interaction. Move away as patrols investigate. Walls and floors block sound.
 
-<b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. A guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
+<b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. In Classic mode, a guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
 
 <b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. The guard dies and cannot be possessed. Civilians are never targets.
 
@@ -100,6 +103,16 @@ function pause() {
         () => {
           toggleSound()
           pause()
+        },
+      ],
+      [
+        lethal ? 'Restart in Classic' : 'Restart in Lethal',
+        () => {
+          lethal = !lethal
+          try {
+            localStorage.shadowbornClassic = lethal ? '0' : '1'
+          } catch {}
+          start()
         },
       ],
       ['Restart', start],
@@ -337,7 +350,9 @@ const preferred =
   read('shadowbornSelected')
 select(operations[preferred - 1]?.id ?? false)
 function start() {
-  m = new Mission(selected)
+  m = new Mission(selected, lethal)
+  $('loss').hidden = true
+  $('modeRule').textContent = lethal ? 'ONE SHOT' : 'CLASSIC'
   yaw = 0
   pitch = 0.36
   home = false
@@ -365,6 +380,7 @@ function title() {
   home = true
   paused = false
   select(selected)
+  $('loss').hidden = true
   $('hud').hidden = true
   $('home').hidden = false
   document.body.className = ''
@@ -398,6 +414,23 @@ function toggleSound() {
   sound(260, 540)
 }
 $('audio').onclick = toggleSound
+function gunshot() {
+  if (!audio || !autoplay) return
+  const now = audio.currentTime,
+    n = Math.floor(audio.sampleRate * 0.33)
+  const buf = audio.createBuffer(1, n, audio.sampleRate),
+    data = buf.getChannelData(0)
+  for (let i = 0; i < n; i++) {
+    const t = i / audio.sampleRate
+    data[i] =
+      0.75 * (Math.random() * 2 - 1) * Math.exp(-t * 32) +
+      0.37 * Math.sin(2 * Math.PI * 100 * t) * Math.exp(-t * 21)
+  }
+  const source = audio.createBufferSource()
+  source.buffer = buf
+  source.connect(volume)
+  source.start()
+}
 function sound(a, b) {
   if (!audio || !autoplay) return
   const osc = audio.createOscillator(),
@@ -512,7 +545,7 @@ function result() {
   )
 }
 function action(code) {
-  if (home || paused) return
+  if (home || paused || m.death) return
   if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
   switch (code) {
     case 'Space':
@@ -593,7 +626,7 @@ function action(code) {
   }
 }
 window.addEventListener('keydown', (e) => {
-  if (home || paused) return
+  if (home || paused || m.death) return
   if (
     e.code === 'Escape' ||
     e.code === 'Space' ||
@@ -608,7 +641,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code))
 window.addEventListener('blur', () => {
   keys.clear()
   joy = [0, 0]
-  if (!home && !paused) pause()
+  if (!home && !paused && !m.death) pause()
 })
 document.querySelector('.radar').onclick = () => action('Tab')
 const controls = [
@@ -751,7 +784,8 @@ function radar(el, p, small) {
     c.arc(
       a.x,
       a.z,
-      m.dark[p.f] ? (m.lockdown || m.city ? 2.4 : 4) : 8.5,
+      (m.dark[p.f] ? (m.lockdown || m.city ? 2.4 : 4) : 8.5) *
+        (m.crouch ? 0.62 : 1),
       Math.PI / 2 - a.yaw - 0.85,
       Math.PI / 2 - a.yaw + 0.85,
     )
@@ -980,7 +1014,8 @@ function loop(ms) {
       const dx = Math.cos(yaw) * right + Math.sin(yaw) * forward,
         dz = Math.sin(yaw) * right - Math.cos(yaw) * forward
       const steps = Math.ceil(dt * 60)
-      for (let i = 0; i < steps; i++)
+      const wasDown = !!m.death
+      for (let i = 0; i < steps; i++) {
         m.update(
           dt / steps,
           dx,
@@ -988,10 +1023,25 @@ function loop(ms) {
           keys.has('ShiftLeft'),
           mobileCrouch || keys.has('ControlLeft'),
         )
-      if (m.outcome) result()
+        if (!wasDown && m.death) break
+      }
+      if (m.death) {
+        if ($('loss').hidden) {
+          gunshot()
+          keys.clear()
+          joy = [0, 0]
+          $('hud').hidden = true
+          $('loss').hidden = false
+          document.body.className = ''
+          marks.getContext('2d').clearRect(0, 0, marks.width, marks.height)
+        }
+        $('retry').textContent =
+          'Restarting in ' + Math.ceil(3 - m.death.age) + 's'
+        if (m.restartDue) start()
+      } else if (m.outcome) result()
     }
     view.draw(m, ms / 1000, yaw, pitch, home)
-    if (!home) hud()
+    if (!home && !m.death) hud()
   }
   requestAnimationFrame(loop)
 }

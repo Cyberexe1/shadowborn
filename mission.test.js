@@ -16,8 +16,8 @@ test('automatic recall and three charges', () => {
   m.toggle()
   assert.equal(m.detached, false)
 })
-test('shadow invisible, abandoned body vulnerable', () => {
-  const m = new Mission()
+test('Classic • shadow invisible, abandoned body vulnerable', () => {
+  const m = new Mission(false, false)
   m.toggle()
   Object.assign(m.player, point(-11, 9))
   wait(m, 1)
@@ -55,8 +55,8 @@ test('possession expires and exchange burns all charges', () => {
   assert.equal(m.body.z, 14)
   assert.equal(m.charges, 0)
 })
-test('physical rescue on all floors after spending every charge', () => {
-  const m = new Mission()
+test('Classic • physical rescue on all floors after spending every charge', () => {
+  const m = new Mission(false, false)
   for (let i = 0; i < 6; i++) m.toggle()
   function go(x, z) {
     for (let i = 0; i < 600; i++) {
@@ -130,8 +130,8 @@ test('red sweep tracks body even when detached and loses power in blackout', () 
   wait(m, 1)
   assert.equal(m.heat, 0)
 })
-test('complete lockdown via both lifts and three shadow decodes', () => {
-  const m = new Mission(true)
+test('Classic • complete lockdown via both lifts and three shadow decodes', () => {
+  const m = new Mission(true, false)
   function go(x, z) {
     for (let i = 0; i < 600; i++) {
       const a = m.actor
@@ -219,8 +219,8 @@ test('hunter intercepts a detached shadow', () => {
   assert.equal(m.detached, false)
   assert.equal(m.charges, 2)
 })
-test('Lantern Row rescue via the west rooftop ladder and bridge', () => {
-  const m = new Mission('city')
+test('Classic • Lantern Row rescue via the west rooftop ladder and bridge', () => {
+  const m = new Mission('city', false)
   function go(x, z) {
     for (let i = 0; i < 540; i++) {
       const a = m.actor
@@ -310,8 +310,8 @@ test('drone exposes the body while scouting and stops during blackout', () => {
   wait(m, 1)
   assert.equal(m.heat, 0)
 })
-test('Dead Air rescue using a stolen guard code', () => {
-  const m = new Mission('air')
+test('Classic • Dead Air rescue using a stolen guard code', () => {
+  const m = new Mission('air', false)
   function go(x, z) {
     for (let i = 0; i < 600; i++) {
       const a = m.actor
@@ -479,8 +479,8 @@ test('a discovered patrol is reported once, nearby guards investigate', () => {
   assert.equal(m.discoveries, 1)
   assert.equal(m.heat, 0)
 })
-test('brief glimpses stay local and sustained detection triggers a single radio call', () => {
-  const m = new Mission()
+test('Classic • brief glimpses stay local and sustained detection triggers a single radio call', () => {
+  const m = new Mission(false, false)
   const [g, h] = m.guards
   Object.assign(g, point(0, 16), { yaw: 0 })
   Object.assign(h, point(9, 16), { yaw: Math.PI })
@@ -493,4 +493,119 @@ test('brief glimpses stay local and sustained detection triggers a single radio 
   const last = h.clue.z
   m.body.z = 21
   assert.equal(h.clue.z, last)
+})
+test('one clear sighting fires immediately, freezes play and schedules a fresh run', () => {
+  for (const id of [false, true, 'city', 'air']) {
+    const m = new Mission(id)
+    const g = m.guards[0]
+    Object.assign(m.body, point(g.x, g.z - 2, g.f))
+    m.update(1 / 60, 0, 0, false, false)
+    assert.equal(m.death.shooter, g)
+    assert.ok(m.body.dead)
+    assert.ok(!m.restartDue)
+    const z = m.body.z
+    for (let i = 0; i < 179; i++) m.update(1 / 60, 1, 1, true, false)
+    assert.equal(m.body.z, z)
+    assert.ok(!m.restartDue)
+    wait(m, 0.1)
+    assert.ok(m.restartDue)
+  }
+})
+test('shooting the unattended body ends the shadow link', () => {
+  const m = new Mission()
+  m.toggle()
+  Object.assign(m.player, point(-11, 7))
+  m.update(0.01, 0, 0, false, false)
+  assert.equal(m.death, null)
+  Object.assign(m.body, point(-11, 7))
+  m.update(0.01, 0, 0, false, false)
+  assert.equal(m.detached, false)
+  assert.ok(m.death)
+})
+test('guards cannot shoot through cover or while under control, frozen or dead', () => {
+  for (const status of ['wall', 'possessed', 'frozen', 'dead']) {
+    const m = new Mission()
+    const g = m.guards[0]
+    m.guards = [g]
+    Object.assign(g, point(4, 1), { yaw: Math.PI / 2 })
+    Object.assign(m.body, point(status === 'wall' ? 6 : 4.6, 1))
+    if (status === 'possessed') {
+      m.toggle()
+      m.puppet = g
+      m.timer = 5
+    }
+    if (status === 'frozen') g.freeze = 2
+    if (status === 'dead') {
+      g.dead = true
+      g.deadAt = 0
+    }
+    m.update(0.02, 0, 0, false, false)
+    assert.equal(m.death, null)
+  }
+})
+
+test('Lethal • complete Dead Air by timing the final crossing', () => {
+  const m = new Mission('air')
+  function go(x, z) {
+    for (let i = 0; i < 600; i++) {
+      assert.equal(m.death, null)
+      const a = m.actor
+      if (Math.hypot(x - a.x, z - a.z) < 0.11 || m.safe === 3) return
+      m.update(1 / 60, x - a.x, z - a.z, true, false)
+    }
+    assert.fail(JSON.stringify([x, z, m.body, m.outcome, m.time]))
+  }
+  m.toggle()
+  go(-2.08, 14.35)
+  m.possess()
+  assert.ok(m.puppet)
+  assert.equal(m.deadline, 180)
+  assert.ok(m.civs.every((c) => c.known))
+  m.interact()
+  m.toggle()
+  go(-2, 17)
+  m.interact()
+  go(-10, 17)
+  go(-10, 13)
+  go(-7, 13)
+  m.interact()
+  go(-7, 10)
+  m.interact()
+  go(-7, -7)
+  go(-10, -7)
+  m.interact()
+  go(-7, -7)
+  go(-7, 13)
+  m.interact()
+  go(-10, 13)
+  go(-10, 17)
+  go(-17, 17)
+  go(-17, 7)
+  go(-10, 7)
+  go(-10, 1)
+  m.interact()
+  go(-10, 8.2)
+  go(0, 8.2)
+  go(-2, 17)
+  m.interact()
+  go(0, 20)
+  wait(m, 9)
+  go(10, 20)
+  go(10, 11)
+  m.interact()
+  go(10, 20)
+  go(0, 20)
+  go(0, 21)
+  assert.equal(m.safe, 3)
+  assert.equal(m.outcome, 'All signals home')
+})
+test('a guard facing away cannot fire from proximity alone', () => {
+  const m = new Mission()
+  const g = m.guards[0]
+  Object.assign(m.body, point(g.x, g.z + 0.5))
+  m.update(0.01, 0, 0, false, false)
+  assert.equal(m.death, null)
+  assert.equal(m.takedown(), true)
+  wait(m, 1)
+  assert.equal(m.death, null)
 })

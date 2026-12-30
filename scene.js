@@ -396,6 +396,7 @@ function human(type, id = 0) {
     part(body, accent, 0, 1.29, -0.173, 0.201, 0.024, 0.012)
   }
   if (!civil) part(body, leather, 0, 1.01, 0, 0.399, 0.067, 0.287, cyl)
+  let gun, muzzle
   const joints = []
   for (let i = 0; i < 4; i++) {
     const leg = i < 2,
@@ -518,6 +519,30 @@ function human(type, id = 0) {
       part(knife, '#53676f', 0.006, -0.171, 0.006, 0.006, 0.127, 0.002)
       batch(knife)
     }
+    if (guard && !leg && s === -1) {
+      gun = new T.Group()
+      lower.add(gun)
+      gun.position.set(0, -0.315, 0.02)
+      part(gun, '#151b24', 0, 0, 0, 0.051, 0.164, 0.062).rotation.x = -0.15
+      part(gun, '#424953', 0, 0.084, 0.095, 0.067, 0.079, 0.32)
+      part(gun, '#161c24', 0, 0.045, 0.13, 0.062, 0.04, 0.199)
+      part(
+        gun,
+        '#11171d',
+        0,
+        0.087,
+        0.262,
+        0.044,
+        0.044,
+        0.04,
+        cyl,
+      ).rotation.x = pi / 2
+      part(gun, '!#ff804e', 0, 0.128, 0.2, 0.012, 0.013, 0.025)
+      muzzle = new T.Group()
+      muzzle.position.set(0, 0.09, 0.288)
+      gun.add(muzzle)
+      batch(gun)
+    }
     batch(upper)
     batch(lower)
     joints.push({ upper, lower, s, leg })
@@ -538,29 +563,62 @@ function human(type, id = 0) {
     0.43,
     cyl,
   )
+  let lastPose,
+    phase = 0,
+    gait = 0,
+    duck = 0
   return {
     root,
     body,
+    muzzle,
     pose(p, t, moving, crouch = false) {
+      const delta = lastPose ? Math.max(0, Math.min(0.12, t - lastPose)) : 0
+      lastPose = t
+      const distance = Math.hypot(p.x - root.position.x, p.z - root.position.z)
+      const yaw = p.yaw || 0
+      const blend = 1 - Math.exp(-delta * 16)
+      const same = distance < 1.5 && !p.preview && !p.dead && !p.firing
+      root.rotation.y = same
+        ? root.rotation.y +
+          Math.atan2(
+            Math.sin(yaw - root.rotation.y),
+            Math.cos(yaw - root.rotation.y),
+          ) *
+            blend
+        : yaw
       root.position.set(p.x, p.y || 0, p.z)
-      root.rotation.y = p.yaw || 0
-      const step = t * (guard ? 5.3 : 9.4),
-        wave = moving ? Math.sin(step) : 0
+      const speed = delta && same ? Math.min(7, distance / delta) : 0
+      gait += ((moving ? Math.min(1, speed / 1.1) : 0) - gait) * blend
+      duck += ((crouch ? 1 : 0) - duck) * blend
+      if (p.dead || p.preview) {
+        duck = 0
+        gait = 0
+      }
+      if (same && moving)
+        phase += distance * (speed > 4.5 ? 2.75 : guard ? 5.1 : 3.95)
+      const sprint = Math.min(1, Math.max(0, (speed - 3) / 3)) * gait
+      const wave = Math.sin(phase) * gait,
+        airborne = Math.min(1, (p.y || 0) * 3)
       body.position.y =
-        (moving ? 0.032 * Math.abs(wave) : 0.007 * Math.sin(t * 2.7)) -
-        (crouch ? 0.225 : 0)
-      body.rotation.x = crouch ? 0.29 : moving ? 0.055 : 0
-      body.rotation.y = 0.085 * wave
+        0.007 * Math.sin(t * 2.7) * (1 - gait) +
+        (0.029 + 0.021 * sprint) * Math.abs(wave) -
+        duck * 0.225
+      body.rotation.x = 0.29 * duck + 0.06 * gait + 0.14 * sprint
+      body.rotation.y = 0.105 * wave
       for (const { upper, lower, s, leg } of joints) {
+        const swing = s * wave
         upper.rotation.x = leg
-          ? (crouch ? -1.03 : -0.13) + s * wave * 0.46
-          : (crouch ? 0.09 : 0.15) - s * wave * 0.43
+          ? -0.13 -
+            0.9 * duck +
+            swing * (0.47 + 0.26 * sprint) -
+            airborne * (s > 0 ? 0.9 : 0.15)
+          : 0.15 - swing * (0.46 + 0.18 * sprint)
         lower.rotation.x = leg
-          ? (crouch ? 1.41 : 0.19) +
-            (moving ? Math.max(0, s * Math.cos(step)) * 0.77 : 0)
-          : moving
-            ? -0.84
-            : -0.33
+          ? 0.19 +
+            1.22 * duck +
+            Math.max(0, s * Math.cos(phase)) * gait * (0.76 + 0.36 * sprint) +
+            airborne * 0.58
+          : -0.33 - 0.43 * gait - 0.45 * sprint
       }
       const strike = p.attack ? Math.sin(Math.PI * (1 - p.attack / 0.78)) : 0
       const fall = p.dead ? Math.min(1, Math.max(0, (p.fall - 0.14) / 0.69)) : 0
@@ -570,7 +628,18 @@ function human(type, id = 0) {
       body.rotation.x += strike * 0.38
       body.rotation.y += strike * 0.36
       body.position.z = 0.22 * strike
-      body.rotation.z = fall * fall * 1.53
+      const impact = Math.sin(fall * pi)
+      body.rotation.z = fall * fall * (3 - 2 * fall) * 1.53 + 0.035 * wave
+      body.rotation.x += 0.32 * impact
+      body.position.y -= 0.24 * impact
+      if (guard) {
+        const arm = joints[2]
+        const kick = p.firing ? Math.max(0, 1 - p.shotAge * 4) : 0
+        arm.upper.rotation.x =
+          (p.firing ? -1.32 : -0.48 - 0.12 * wave) - kick * 0.22 + fall * 0.92
+        arm.lower.rotation.x = p.firing ? -0.25 : -0.68
+        gun.rotation.x = 1.57
+      }
       body.position.y += fall * 0.18
       body.position.x = 0.26 * fall
       for (const { upper, lower, s, leg } of joints) {
@@ -584,7 +653,7 @@ function human(type, id = 0) {
             lower.rotation.x = -1.12
           }
         } else {
-          lower.rotation.x += fall * 0.68
+          lower.rotation.x += fall * 0.68 + impact * 0.83
           upper.rotation.x -= fall * 0.42
         }
       }
@@ -592,6 +661,88 @@ function human(type, id = 0) {
     },
   }
 }
+// Pooled impact particles use simulation time, so pause freezes the entire effect.
+class ImpactEffects {
+  constructor(scene) {
+    this.drops = new T.InstancedMesh(
+      ball,
+      new T.MeshBasicMaterial({ color: 0xb51d32 }),
+      300,
+    )
+    this.drops.frustumCulled = false
+    this.pools = new T.InstancedMesh(
+      cyl,
+      new T.MeshBasicMaterial({ color: 0x661322 }),
+      10,
+    )
+    this.pools.frustumCulled = false
+    this.flash = part(scene, '!#ffe498', 0, 0, 0, 0.24, 0.24, 0.28, ball)
+    this.light = new T.PointLight(0xff9b42, 0, 5)
+    this.tracer = part(scene, '!#ffd491', 0, 0, 0, 0.012, 0.012, 1)
+    this.tmp = new T.Object3D()
+    scene.add(this.drops, this.pools, this.light)
+  }
+  draw(m, guards, f) {
+    const death = m.death,
+      age = death?.age ?? Infinity
+    this.light.intensity = age < 0.15 ? 15 * (1 - age / 0.15) : 0
+    this.flash.visible = this.tracer.visible = age < 0.135
+    if (this.flash.visible) {
+      const muzzle = guards[m.guards.indexOf(death.shooter)].muzzle
+      const from = muzzle.getWorldPosition(this.flash.position)
+      const hit = new T.Vector3(m.body.x, 1.19 + m.body.y, m.body.z)
+      this.light.position.copy(from)
+      this.tracer.position.lerpVectors(from, hit, 0.5)
+      this.tracer.scale.z = from.distanceTo(hit)
+      this.tracer.lookAt(hit)
+    }
+    const t = this.tmp
+    let drops = 0,
+      pools = 0
+    for (const p of [...m.guards, m.body]) {
+      if (!p.dead || p.f !== f) continue
+      const a =
+        p === m.body ? age : m.time - p.deadAt + (death?.age || 0) - 0.19
+      if (a < 0) continue
+      if (a > 0.38) {
+        const r = Math.min(0.84, (a - 0.38) * 0.8)
+        t.position.set(
+          p.x - 0.55 * Math.cos(p.yaw),
+          0.066,
+          p.z + 0.55 * Math.sin(p.yaw),
+        )
+        t.scale.set(r, 0.009, r * 0.72)
+        t.updateMatrix()
+        this.pools.setMatrixAt(pools++, t.matrix)
+      }
+      if (a > 1.05) continue
+      for (let i = 0; i < 28; i++) {
+        const angle = i * 2.4,
+          v = 0.4 + (i % 8) * 0.23
+        const y =
+          1.18 +
+          (p === m.body ? death.height : 0) +
+          a * ((i % 7) * 0.35 - 0.3) -
+          5 * a * a
+        if (y < 0.05) continue
+        const r = 0.028 + 0.012 * (i % 4)
+        t.position.set(
+          p.x + Math.sin(angle) * v * a,
+          y,
+          p.z + Math.cos(angle) * v * a,
+        )
+        t.scale.set(r, r * (1 + 2 * a), r)
+        t.updateMatrix()
+        this.drops.setMatrixAt(drops++, t.matrix)
+      }
+    }
+    this.pools.count = pools
+    this.drops.count = drops
+    this.pools.instanceMatrix.needsUpdate =
+      this.drops.instanceMatrix.needsUpdate = true
+  }
+}
+
 function district(g, f, walls, texture) {
   const dark = '#273340',
     wood = '#683d31',
@@ -1036,6 +1187,7 @@ export class View {
     this.casts.forEach(({ o }) => this.scene.add(o))
     this.walkers = Array.from({ length: 3 }, (_, i) => human('civil', i + 1))
     this.walkers.forEach((w) => this.scene.add(w.root))
+    this.effects = new ImpactEffects(this.scene)
     this.human = human('player')
     this.spirit = human('shadow')
     this.guards = Array.from({ length: 9 }, (_, i) => human('guard', i))
@@ -1213,7 +1365,12 @@ export class View {
     this.beam.visible = m.lockdown && !m.dark[f]
     this.beam.position.z = m.sweep
     this.human.root.visible = m.body.f === f
-    this.human.pose(m.body, t, (!s && m.walking) || !!m.command, s || m.crouch)
+    this.human.pose(
+      m.death ? { ...m.body, fall: m.death.age } : m.body,
+      t,
+      (!s && m.walking) || !!m.command,
+      s || m.crouch,
+    )
     this.spirit.root.visible = s && !m.puppet
     this.spirit.pose(m.player, t, m.walking)
     this.walkers.forEach((w, i) => {
@@ -1241,7 +1398,11 @@ export class View {
         )
       }
       o.pose(
-        a.dead ? { ...a, fall: m.time - a.deadAt } : a,
+        a.dead
+          ? { ...a, fall: m.time - a.deadAt + (m.death?.age || 0) }
+          : m.death?.shooter === a
+            ? { ...a, firing: true, shotAge: m.death.age }
+            : a,
         t + i,
         !a.dead && a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1),
       )
@@ -1314,6 +1475,17 @@ export class View {
             : this.human
         ).root.visible = false
     }
+    if (m.death) {
+      const k = Math.min(1, m.death.age / 1.1)
+      c.position.y += k * 0.8
+      c.lookAt(
+        p.x - 0.45 * k * Math.cos(p.yaw),
+        1.17 - 0.99 * k,
+        p.z + 0.45 * k * Math.sin(p.yaw),
+      )
+      this.human.root.visible = true
+    }
+    this.effects.draw(m, this.guards, f)
     this.renderer.render(this.scene, c)
   }
   project(p, y = 2.3) {

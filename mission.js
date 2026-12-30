@@ -172,7 +172,9 @@ export const notes = [
   'Archive log • “Noor is behind the northeast partition.”',
 ]
 export class Mission {
-  constructor(lockdown = false) {
+  constructor(lockdown = false, lethal = true) {
+    this.lethal = lethal
+    this.death = null
     this.airRaid = lockdown === 'air'
     this.city = this.airRaid || lockdown === 'city'
     lockdown = this.lockdown = lockdown === true
@@ -655,7 +657,25 @@ export class Mission {
       this.say('Intercom active • Patrols diverted')
     }
   }
+  shoot(g, angle) {
+    if (this.outcome || this.death) return
+    if (this.detached) this.recall()
+    g.yaw = angle
+    this.walking = this.running = this.crouch = false
+    this.body.attack = 0
+    this.body.dead = true
+    this.death = { shooter: g, age: 0, height: this.body.y || 0 }
+    this.heat = 100
+  }
+  get restartDue() {
+    return this.death !== null && this.death.age >= 3
+  }
   update(dt, dx, dz, fast, crouch) {
+    if (this.death) {
+      this.death.age += dt
+      this.body.y = Math.max(0, this.death.height - 5 * this.death.age ** 2)
+      return
+    }
     if (this.outcome) return
     this.time += dt
     if (this.airRaid && !this.remaining) {
@@ -775,8 +795,13 @@ export class Mission {
       g.sees =
         !sheltered &&
         d < range &&
-        (d < (this.crouch ? 0.38 : 0.83) || Math.cos(angle - g.yaw) > 0.65) &&
+        ((!this.lethal && d < (this.crouch ? 0.38 : 0.83)) ||
+          Math.cos(angle - g.yaw) > 0.65) &&
         clear(g, b)
+      if (g.sees && this.lethal && !this.outcome) {
+        this.shoot(g, angle)
+        return
+      }
       if (g.clue?.until <= this.time) g.clue = null
       if (!g.sees && !g.alert) {
         const fallen = this.guards.find(

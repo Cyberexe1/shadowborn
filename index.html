@@ -76,6 +76,7 @@
       <div id="status">
         <div id="heat"></div>
         <div id="meter"><div></div></div>
+        <div id="modeRule"></div>
         <div id="signal"></div>
         <div id="clock"></div>
       </div>
@@ -90,6 +91,9 @@
       </div>
       <button id="pause" aria-label="Pause">Ⅱ</button>
     </div>
+    <section id="loss" hidden role="status">
+      <div><strong>Agent down</strong><span id="retry"></span></div>
+    </section>
     <button id="audio" aria-label="Toggle sound">SOUND OFF</button>
     <dialog id="panel">
       <div class="kicker" id="category"></div>

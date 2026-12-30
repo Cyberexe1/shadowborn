@@ -919,3 +919,54 @@ h2 {
     margin: 3px 0;
   }
 }
+#loss {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 9vh;
+  background:
+    radial-gradient(ellipse at center, transparent 32%, #51000aa6),
+    linear-gradient(transparent 56%, #06050bee);
+  animation: impact 0.45s ease-out;
+}
+#loss div {
+  text-align: center;
+  animation: report 0.4s 0.45s both;
+}
+#loss strong {
+  display: block;
+  color: #ff8479;
+  font-size: clamp(40px, 8vw, 96px);
+  letter-spacing: 0.05em;
+  text-shadow: 0 3px 20px #000;
+}
+#retry,
+#modeRule {
+  font: 11px 'IBM Plex Mono';
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+#modeRule {
+  color: #ffb39c;
+  font-size: 9px;
+}
+@keyframes impact {
+  from {
+    background-color: #b8203170;
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes report {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -64,3 +64,9 @@ Your character carries a knife in human form. Sneak behind a guard or hunter and
 Sprinting sends out a four-metre sound pulse. Walking and crouching are quiet. Guards who hear footsteps investigate where they heard them. An unobstructed sighting lasting 0.8 seconds lets a patrol report your last location to teammates within 11 metres on the same level. Discovering a fallen guard can also trigger a call. The report screen counts discoveries and successful calls for backup.
 
 While detached, press G or tap Echo to create a ten-metre distraction at your shadow’s location. Move away or recall to leave guards searching that spot for up to seven seconds. Walls and floors block sound. Echo shares your two interactions per detachment with relays and intercoms. Amber dots and dashed lines show investigating patrols and their destinations on radar.
+
+### Gunfire and automatic restart
+
+Lethal mode is the default. A guard who sees your physical body fires immediately. One hit triggers the death animation and restarts the current mission after three seconds with fresh patrols, three shadow charges and a reset clock. Records from previous runs are kept. A detached shadow is invisible to ordinary patrols, but the body it leaves behind remains vulnerable. Hunters can still interrupt a shadow link.
+
+Use Esc or the pause button and select **Restart in Classic** for the slower exposure rules. You can switch back with **Restart in Lethal**. This choice is saved locally. Gunshots follow the sound toggle. Both modes include animated impacts for knife takedowns.
