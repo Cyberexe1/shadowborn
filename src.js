@@ -37,7 +37,7 @@ function size() {
 size()
 window.addEventListener('resize', size)
 let lethal = read('shadowbornClassic') !== 1
-const guide = `<b>GUNFIRE</b>   Guards shoot on sight. One hit ends the run, including when your body is unattended. The mission restarts after three seconds. Switch to Classic in the pause menu for the original exposure rules.
+const guide = `<b>GUNFIRE</b>   Guards shoot on sight. Each hit costs one of three lives. You return to extraction after three seconds. Losing your last life restarts the mission. Switch to Classic in the pause menu for the original exposure rules.
 
 <b>GOAL</b>   Find three stranded civilians. Approach in person and press E to lead them to the green extraction square outside. You may escort several together. Save all three for the best ending. After a rescue, E at extraction lets you leave early.
 
@@ -45,7 +45,9 @@ const guide = `<b>GUNFIRE</b>   Guards shoot on sight. One hit ends the run, inc
 
 <b>ALERTS</b>   Amber patrols investigate a location. Red patrols can detect you. In Classic mode, a guard who sees you for 0.8 seconds radios your last position to others within 11 m. Guards can also report fallen teammates.
 
-<b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. The guard dies and cannot be possessed. Civilians are never targets.
+<b>KNIFE</b>   In human form, hold Ctrl to sneak behind a guard or hunter. When the prompt appears, press K or tap Knife. Wait for the guard to fall.
+
+<b>FALLEN GUARD</b>   Stand nearby and press T to control a fallen guard once for 60 seconds. Drag to aim. A red ring marks your target. Click, tap Fire or press Space to shoot. Shots attract patrols. T or Q returns you to your exposed body. Civilians are never targets.
 
 <b>DEAD AIR</b>   Detach with Q and step into a guard’s violet shadow. Press R to copy the rescue codes and reveal the survivors. If needed, E at the street relay in person recovers the codes for 45 seconds. Avoid the orange drone circle. Cut power to ground the local drone for 25 seconds.
 
@@ -547,6 +549,14 @@ function result() {
 function action(code) {
   if (home || paused || m.death) return
   if (m.body.attack > 0 && !['Escape', 'KeyH', 'Tab'].includes(code)) return
+  if (code === 'KeyT') {
+    if (m.controlFallen()) sound(210, 550)
+    return
+  }
+  if (m.host) {
+    if (code === 'Space' && m.fire(yaw)) gunshot()
+    if (!['Escape', 'KeyH', 'Tab', 'KeyQ'].includes(code)) return
+  }
   switch (code) {
     case 'Space':
       if (!m.detached && !m.air) m.air = 0.68
@@ -654,6 +664,8 @@ const controls = [
   ['Crouch', 'Sneak'],
   ['KeyR', 'Possess'],
   ['KeyK', 'Knife'],
+  ['KeyT', 'Control'],
+  ['Space', 'Fire'],
   ['KeyX', 'Swap'],
   ['KeyB', 'Send'],
 ]
@@ -684,10 +696,10 @@ stick.onlostpointercapture = () => {
   joy = [0, 0]
   stick.firstElementChild.style.transform = ''
 }
-let drag
+let drag, press
 $('world').onpointerdown = (e) => {
   if (!home && !paused) {
-    drag = [e.clientX, e.clientY]
+    press = drag = [e.clientX, e.clientY]
     $('world').setPointerCapture(e.pointerId)
   }
 }
@@ -696,6 +708,15 @@ $('world').onpointermove = (e) => {
   yaw += (e.clientX - drag[0]) * 0.006
   pitch = clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.12, 0.64)
   drag = [e.clientX, e.clientY]
+}
+$('world').onpointerup = (e) => {
+  if (
+    m.host &&
+    drag &&
+    press &&
+    Math.hypot(press[0] - e.clientX, press[1] - e.clientY) < 6
+  )
+    action('Space')
 }
 $('world').onlostpointercapture = () => (drag = null)
 function radar(el, p, small) {
@@ -829,6 +850,28 @@ function hud() {
     d = m.detached,
     c = marks.getContext('2d')
   c.clearRect(0, 0, innerWidth, innerHeight)
+  if (m.host) {
+    const lock = m.aimTarget(yaw)
+    const [x, y] = (lock && view.project(lock, 1.22)) || [
+      innerWidth / 2,
+      innerHeight / 2,
+    ]
+    c.save()
+    c.translate(x, y)
+    c.strokeStyle = lock ? '#ff6249' : '#fff'
+    c.shadowColor = '#090912'
+    c.shadowBlur = 3
+    c.lineWidth = 2
+    c.beginPath()
+    c.arc(0, 0, lock ? 12 : 4, 0, Math.PI * 2)
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 2)
+      c.moveTo(8, 0)
+      c.lineTo(16, 0)
+    }
+    c.stroke()
+    c.restore()
+  }
   for (const a of m.guards)
     if (
       !a.dead &&
@@ -873,22 +916,28 @@ function hud() {
   document.body.classList.toggle('shadow', d)
   $('floor').textContent =
     (m.city ? '' : '0' + (f + 1) + ' ') + rooms[f].toUpperCase()
-  $('mode').textContent = m.puppet
-    ? 'Possession ' + Math.ceil(m.timer) + 's'
-    : d
-      ? 'Shadow  ' + Math.ceil(m.left) + 's'
-      : m.crouch
-        ? 'Crouching'
-        : 'Physical'
+  $('lives').textContent = '♥ '.repeat(m.lives) + '♡ '.repeat(3 - m.lives)
+  $('lives').setAttribute('aria-label', m.lives + ' lives remaining')
+  $('mode').textContent = m.host
+    ? 'Guard · ' + Math.ceil(m.left) + 's'
+    : m.puppet
+      ? 'Possession ' + Math.ceil(m.timer) + 's'
+      : d
+        ? 'Shadow  ' + Math.ceil(m.left) + 's'
+        : m.crouch
+          ? 'Crouching'
+          : 'Physical'
   $('charges').innerHTML = [0, 1, 2]
     .map((i) => '<i class="' + (i < m.charges ? 'lit' : '') + '"></i>')
     .join('')
-  $('power').textContent = d
-    ? m.scans +
-      (m.scans === 1 ? ' tag · ' : ' tags · ') +
-      m.uses +
-      (m.uses === 1 ? ' use' : ' uses')
-    : m.charges + ' / 3 shadows'
+  $('power').textContent = m.host
+    ? 'Pistol · Body exposed'
+    : d
+      ? m.scans +
+        (m.scans === 1 ? ' tag · ' : ' tags · ') +
+        m.uses +
+        (m.uses === 1 ? ' use' : ' uses')
+      : m.charges + ' / 3 shadows'
   $('objective').textContent = !m.unlocked[f]
     ? m.airRaid
       ? 'Steal guard codes'
@@ -917,26 +966,30 @@ function hud() {
   }
   const reporting = m.report?.until > m.time
   const clue = m.guards.find((g) => g.clue && g.f === f && dist(p, g) < 8)
-  $('signal').textContent = reporting
-    ? m.report.text
-    : clue
-      ? 'Investigating · ' + clue.clue.cause
-      : m.puppet
-        ? 'Guard control'
-        : d
-          ? 'G · Echo 10 m'
-          : m.running
-            ? 'Loud · 4 m'
-            : 'Quiet'
+  $('signal').textContent = m.host
+    ? 'Space · Fire / T · Release'
+    : reporting
+      ? m.report.text
+      : clue
+        ? 'Investigating · ' + clue.clue.cause
+        : m.puppet
+          ? 'Guard control'
+          : d
+            ? 'G · Echo 10 m'
+            : m.running
+              ? 'Loud · 4 m'
+              : 'Quiet'
   $('signal').classList.toggle('warn', !!(reporting || clue || m.running))
   $('heat').textContent =
-    m.heat > 0
-      ? 'Exposure ' + Math.ceil(m.heat) + '%'
-      : m.alarm > 0
-        ? 'Searching'
-        : m.dark[f] > 0
-          ? 'Dark ' + Math.ceil(m.dark[f]) + 's'
-          : 'Hidden'
+    m.invulnerable > 0
+      ? 'Protected ' + Math.ceil(m.invulnerable) + 's'
+      : m.heat > 0
+        ? 'Exposure ' + Math.ceil(m.heat) + '%'
+        : m.alarm > 0
+          ? 'Searching'
+          : m.dark[f] > 0
+            ? 'Dark ' + Math.ceil(m.dark[f]) + 's'
+            : 'Hidden'
   $('heat').style.color = m.heat > 0 ? '#ff886b' : '#a7f1d9'
   $('meter').firstElementChild.style.width = m.heat + '%'
   $('clock').textContent = m.airRaid
@@ -950,52 +1003,64 @@ function hud() {
   )
   const target = m.target()
   const ready = m.knifeTarget()
-  $('touchKeyG').hidden = !d || !!m.puppet
+  const fallen = m.fallenTarget()
+  for (const [code] of controls) $('touch' + code).hidden = !!m.host
+  $('touchSpace').hidden = !m.host
+  $('touchKeyT').hidden = !m.host && !fallen
+  $('touchKeyT').textContent = m.host ? 'Release' : 'Control'
+  $('touchKeyG').hidden = !!m.host || !d || !!m.puppet
   $('touchKeyC').hidden =
-    d && (!target || target.type !== 'lift' || m.city || f === 0)
+    !!m.host || (d && (!target || target.type !== 'lift' || m.city || f === 0))
   $('touchKeyK').hidden = d
-  $('touchKeyR').hidden = !d
+  $('touchKeyR').hidden = !d || !!m.host
   $('touchKeyK').classList.toggle('ready', !!ready)
   $('prompt').classList.toggle('ready', !!ready)
-  $('prompt').textContent = ready
-    ? 'K · Knife takedown'
-    : m.puppet
-      ? m.radioUsed
-        ? 'WASD · Control guard / R · Release'
-        : 'E · Stand down / R · Release'
-      : d && !m.possessed && m.guards.some((a) => touches(a, p))
-        ? 'R · Possess guard'
-        : target
-          ? {
-              lift: m.city
-                ? f === 3
-                  ? 'E · Climb to roof'
-                  : 'E · Descend to street'
-                : (f < 2 ? 'E ↑ Up  ' : '') +
-                  (f > 0 ? 'C ↓ Down' : '') +
-                  ' · Lift',
-              memory: selected
-                ? m.unlocked[f]
-                  ? 'Tracker offline'
-                  : d
-                    ? 'V · Decode tracker'
-                    : 'E · Override −20s or Q then V'
-                : 'V · Read shadow memory',
-              civilian: d ? 'E · Mark civilian' : 'E · Escort ' + target.name,
-              lure: 'E · Distract patrols',
-              lights:
-                m.airRaid && !m.unlocked[3] && f === 3 && !d
-                  ? 'E · Override codes −45s'
-                  : 'E · Cut lights',
-              exit: m.safe
-                ? 'E · Extract early'
-                : m.city
-                  ? 'Safe zone · Bring civilians here'
-                  : 'Green zone · Bring civilians here',
-            }[target.type]
-          : d && m.left < 6
-            ? 'Recall imminent · Q'
-            : ''
+  $('prompt').textContent =
+    m.host || m.body.attack
+      ? ''
+      : fallen
+        ? 'T · Control fallen guard · 60s'
+        : ready
+          ? 'K · Knife takedown'
+          : m.puppet
+            ? m.radioUsed
+              ? 'WASD · Control guard / R · Release'
+              : 'E · Stand down / R · Release'
+            : d && !m.possessed && m.guards.some((a) => touches(a, p))
+              ? 'R · Possess guard'
+              : target
+                ? {
+                    lift: m.city
+                      ? f === 3
+                        ? 'E · Climb to roof'
+                        : 'E · Descend to street'
+                      : (f < 2 ? 'E ↑ Up  ' : '') +
+                        (f > 0 ? 'C ↓ Down' : '') +
+                        ' · Lift',
+                    memory: selected
+                      ? m.unlocked[f]
+                        ? 'Tracker offline'
+                        : d
+                          ? 'V · Decode tracker'
+                          : 'E · Override −20s or Q then V'
+                      : 'V · Read shadow memory',
+                    civilian: d
+                      ? 'E · Mark civilian'
+                      : 'E · Escort ' + target.name,
+                    lure: 'E · Distract patrols',
+                    lights:
+                      m.airRaid && !m.unlocked[3] && f === 3 && !d
+                        ? 'E · Override codes −45s'
+                        : 'E · Cut lights',
+                    exit: m.safe
+                      ? 'E · Extract early'
+                      : m.city
+                        ? 'Safe zone · Bring civilians here'
+                        : 'Green zone · Bring civilians here',
+                  }[target.type]
+                : d && m.left < 6
+                  ? 'Recall imminent · Q'
+                  : ''
   $('mtitle').textContent = document.body.classList.contains('large')
     ? 'TAP TO CLOSE'
     : 'RADAR'
@@ -1015,6 +1080,7 @@ function loop(ms) {
         dz = Math.sin(yaw) * right - Math.cos(yaw) * forward
       const steps = Math.ceil(dt * 60)
       const wasDown = !!m.death
+      const attack = m.body.attack
       for (let i = 0; i < steps; i++) {
         m.update(
           dt / steps,
@@ -1025,9 +1091,12 @@ function loop(ms) {
         )
         if (!wasDown && m.death) break
       }
+      if (m.host && (!m.shot || m.time - m.shot.time > 0.18))
+        m.host.yaw = Math.PI - yaw
+      if (!m.death && attack > 0.72 && m.body.attack <= 0.72) sound(105, 34)
       if (m.death) {
         if ($('loss').hidden) {
-          gunshot()
+          if (m.death.shooter) gunshot()
           keys.clear()
           joy = [0, 0]
           $('hud').hidden = true
@@ -1035,9 +1104,26 @@ function loop(ms) {
           document.body.className = ''
           marks.getContext('2d').clearRect(0, 0, marks.width, marks.height)
         }
+        $('loss').querySelector('strong').textContent = m.lives
+          ? 'Agent down'
+          : 'Mission failed'
         $('retry').textContent =
-          'Restarting in ' + Math.ceil(3 - m.death.age) + 's'
-        if (m.restartDue) start()
+          (m.lives
+            ? m.lives +
+              (m.lives === 1 ? ' life' : ' lives') +
+              ' left · Respawning in '
+            : 'Restarting in ') +
+          Math.ceil(3 - m.death.age) +
+          's'
+        if (m.restartDue) {
+          if (m.respawn()) {
+            yaw = 0
+            pitch = 0.36
+            mobileCrouch = false
+            $('loss').hidden = true
+            $('hud').hidden = false
+          } else start()
+        }
       } else if (m.outcome) result()
     }
     view.draw(m, ms / 1000, yaw, pitch, home)

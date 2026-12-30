@@ -24,7 +24,8 @@ test('Classic • shadow invisible, abandoned body vulnerable', () => {
   assert.equal(m.heat, 0)
   Object.assign(m.body, point(-11, 7.8))
   wait(m, 4)
-  assert.equal(m.outcome, 'Signal lost')
+  assert.equal(m.lives, 2)
+  assert.ok(m.death)
 })
 test('five tags, two relay uses per trip', () => {
   const m = new Mission()
@@ -494,7 +495,7 @@ test('Classic • brief glimpses stay local and sustained detection triggers a s
   m.body.z = 21
   assert.equal(h.clue.z, last)
 })
-test('one clear sighting fires immediately, freezes play and schedules a fresh run', () => {
+test('one clear sighting fires immediately, freezes play and schedules a respawn', () => {
   for (const id of [false, true, 'city', 'air']) {
     const m = new Mission(id)
     const g = m.guards[0]
@@ -608,4 +609,95 @@ test('a guard facing away cannot fire from proximity alone', () => {
   assert.equal(m.takedown(), true)
   wait(m, 1)
   assert.equal(m.death, null)
+})
+
+test('three lives, two protected respawns, then a full restart is required', () => {
+  const m = new Mission('city')
+  m.civs[0].state = 'safe'
+  m.civs[1].state = 'following'
+  m.charges = 1
+  m.defeat(m.guards[0], 'knife')
+  for (let remaining = 2; remaining >= 0; remaining--) {
+    m.shoot(m.guards[1], 0)
+    m.shoot(m.guards[1], 0)
+    assert.equal(m.lives, remaining)
+    assert.equal(m.respawn(), false)
+    wait(m, 3)
+    assert.equal(m.respawn(), remaining > 0)
+    if (remaining) {
+      assert.equal(m.invulnerable, 3)
+      assert.equal(m.body.f, 3)
+      assert.equal(m.player, m.body)
+      assert.equal(m.safe, 1)
+      assert.equal(m.civs[1].state, 'waiting')
+      assert.equal(m.charges, 1)
+      assert.ok(m.guards[0].dead)
+      wait(m, 4)
+    }
+  }
+})
+function linked() {
+  const m = new Mission('city')
+  const g = m.guards[0]
+  m.guards = [g]
+  Object.assign(g, point(0, 19, 3), { yaw: Math.PI })
+  assert.ok(m.takedown())
+  assert.equal(m.controlFallen(), false)
+  wait(m, 1.2)
+  assert.ok(m.controlFallen())
+  assert.equal(m.host, g)
+  return m
+}
+test('fallen guard moves independently, expires after a minute and cannot be reused', () => {
+  const m = linked()
+  m.update(1 / 60, 1, 0, false, false)
+  assert.ok(m.actor.x > 0)
+  assert.equal(m.body.x, 0)
+  wait(m, 59)
+  assert.ok(m.host)
+  wait(m, 1)
+  assert.equal(m.actor, m.body)
+  assert.equal(m.controlFallen(), false)
+  assert.equal(m.charges, 3)
+  assert.ok(!m.possessed)
+})
+test('pistol hits a visible patrol, respects cooldown and alerts nearby survivors', () => {
+  const m = linked()
+  const [g, h] = new Mission('city').guards
+  Object.assign(g, point(0, 15, 3))
+  Object.assign(h, point(2, 17, 3))
+  m.guards.push(g, h)
+  assert.equal(m.aimTarget(0), g)
+  assert.ok(m.fire(0))
+  assert.equal(g.weapon, 'pistol')
+  assert.ok(g.dead)
+  assert.equal(h.clue.cause, 'Gunshot')
+  assert.equal(m.fire(0), false)
+  wait(m, 0.35)
+  assert.ok(m.fire(Math.PI))
+  assert.ok(!h.dead)
+  assert.equal(
+    m.civs.every((c) => c.state === 'waiting'),
+    true,
+  )
+  assert.ok(m.controlFallen())
+  assert.ok(!m.host)
+  assert.equal(m.fire(0), false)
+})
+test('pistol respects walls and floors, and the exposed body can still die', () => {
+  const m = linked()
+  const [g, h] = new Mission().guards
+  Object.assign(m.host, point(4, 1))
+  Object.assign(g, point(6, 1))
+  Object.assign(h, point(4.2, 1, 1))
+  m.guards.push(g, h)
+  assert.equal(m.aimTarget(Math.PI / 2), null)
+  m.fire(Math.PI / 2)
+  assert.ok(!g.dead && !h.dead)
+  Object.assign(m.body, point(6, 2))
+  g.yaw = 0
+  wait(m, 0.1)
+  assert.ok(m.death)
+  assert.equal(m.host, null)
+  assert.equal(m.lives, 2)
 })

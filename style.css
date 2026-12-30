@@ -970,3 +970,9 @@ h2 {
     transform: none;
   }
 }
+#lives {
+  color: #ff8c88;
+  font: bold 16px/1.3 sans-serif;
+  letter-spacing: 2px;
+  margin-bottom: 3px;
+}

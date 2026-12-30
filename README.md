@@ -10,6 +10,8 @@ You have three detachments per mission. Each lasts 30 seconds and ends immediate
 | --- | --- |
 | WASD or arrows, drag | Move and rotate camera |
 | Shift, Ctrl, Space | Sprint, sneak, jump |
+| T or Control | Take over a nearby fallen guard once for 60 seconds. T or Q releases control early. |
+| Space, click or Fire while controlling a fallen guard | Drag to aim, then fire the pistol at the patrol marked by the red ring. |
 | K or Knife | Perform a lethal takedown when the gold prompt appears behind a guard |
 | Q, F, V | Detach or recall, scan, read a violet memory |
 | G or Echo | Spend one shadow interaction to draw guards to a fixed location |
@@ -57,7 +59,7 @@ The campaign hub lets you choose any of four missions. Copy link shares the sele
 
 ### Knife takedowns
 
-Your character carries a knife in human form. Sneak behind a guard or hunter and use K or the Knife button when the gold prompt appears. The game checks the guard’s facing direction, distance, level and intervening cover. Defeated guards remain down for that run and no longer appear on radar or provide shadows for possession. The mission report counts takedowns. Civilians cannot be targeted.
+Your character carries a knife in human form. Sneak behind a guard or hunter and use K or the Knife button when the gold prompt appears. The game checks the guard’s facing direction, distance, level and intervening cover. Once the animation finishes, stand within 2.6 metres of a fallen guard and press T. This works even with zero shadow charges. The body you leave behind remains vulnerable. The pistol targets living guards within 24 metres on your floor with clear sight. Nearby patrols investigate shots. You can take over each defeated guard once, including those shot with the pistol. The mission report counts takedowns. Civilians cannot be targeted.
 
 ### Patrol awareness and Echo
 
@@ -67,6 +69,6 @@ While detached, press G or tap Echo to create a ten-metre distraction at your sh
 
 ### Gunfire and automatic restart
 
-Lethal mode is the default. A guard who sees your physical body fires immediately. One hit triggers the death animation and restarts the current mission after three seconds with fresh patrols, three shadow charges and a reset clock. Records from previous runs are kept. A detached shadow is invisible to ordinary patrols, but the body it leaves behind remains vulnerable. Hunters can still interrupt a shadow link.
+Lethal mode is the default. A guard who sees your physical body fires immediately. Each mission starts with three lives. Each hit or full exposure costs one life. After three seconds you respawn at extraction with three seconds of protection. Completed rescues, spent resources and patrol states persist. Civilians you were escorting wait where you left them. Losing the third life starts the mission over with a fresh clock, patrols and charges. Records from previous runs are kept. A detached shadow is invisible to ordinary patrols, but the body it leaves behind remains vulnerable. Hunters can still interrupt a shadow link.
 
 Use Esc or the pause button and select **Restart in Classic** for the slower exposure rules. You can switch back with **Restart in Lethal**. This choice is saved locally. Gunshots follow the sound toggle. Both modes include animated impacts for knife takedowns.

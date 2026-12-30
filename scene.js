@@ -577,7 +577,12 @@ function human(type, id = 0) {
       const distance = Math.hypot(p.x - root.position.x, p.z - root.position.z)
       const yaw = p.yaw || 0
       const blend = 1 - Math.exp(-delta * 16)
-      const same = distance < 1.5 && !p.preview && !p.dead && !p.firing
+      const same =
+        distance < 1.5 &&
+        !p.preview &&
+        !p.dead &&
+        (!p.firing || p.controlled) &&
+        !p.attack
       root.rotation.y = same
         ? root.rotation.y +
           Math.atan2(
@@ -620,18 +625,29 @@ function human(type, id = 0) {
             airborne * 0.58
           : -0.33 - 0.43 * gait - 0.45 * sprint
       }
-      const strike = p.attack ? Math.sin(Math.PI * (1 - p.attack / 0.78)) : 0
-      const fall = p.dead ? Math.min(1, Math.max(0, (p.fall - 0.14) / 0.69)) : 0
+      // Approach, wind up, make contact, then let go and recover.
+      const beat = p.attack ? 1.12 - p.attack : 0
+      const ease = (a, b, x) => T.MathUtils.smoothstep(x, a, b)
+      const reach = ease(0, 0.32, beat) * (1 - ease(0.66, 1.12, beat))
+      const wind = ease(0, 0.21, beat) * (1 - ease(0.25, 0.42, beat))
+      const strike = ease(0.24, 0.4, beat) * (1 - ease(0.53, 0.82, beat))
+      const pull = ease(0.4, 0.6, beat) * (1 - ease(0.64, 0.96, beat))
+      const knife = p.weapon === 'knife' && p.droppedAt == null
+      const elapsed = p.dead ? p.fall - (knife ? 0.4 : 0) : -1
+      const buckle = ease(0, 0.29, elapsed) * (1 - ease(0.29, 0.65, elapsed))
+      const fall = ease(0.16, 0.72, elapsed)
       head.rotation.y = hero ? 0.115 * Math.sin(t * 1.32) : 0.06 * Math.sin(t)
       head.rotation.x =
         -body.rotation.x * 0.65 + 0.025 * Math.sin(t * 1.7) + strike * 0.24
-      body.rotation.x += strike * 0.38
-      body.rotation.y += strike * 0.36
-      body.position.z = 0.22 * strike
+      body.rotation.x += 0.11 * reach + 0.09 * strike - 0.16 * buckle
+      body.rotation.y +=
+        -0.42 * wind + 0.46 * strike + 0.17 * pull + 0.37 * buckle
+      body.position.z =
+        (p.approach || 0) * reach + 0.04 * strike + 0.13 * buckle
       const impact = Math.sin(fall * pi)
       body.rotation.z = fall * fall * (3 - 2 * fall) * 1.53 + 0.035 * wave
       body.rotation.x += 0.32 * impact
-      body.position.y -= 0.24 * impact
+      body.position.y -= 0.18 * impact + 0.21 * buckle + 0.055 * reach
       if (guard) {
         const arm = joints[2]
         const kick = p.firing ? Math.max(0, 1 - p.shotAge * 4) : 0
@@ -644,19 +660,34 @@ function human(type, id = 0) {
       body.position.x = 0.26 * fall
       for (const { upper, lower, s, leg } of joints) {
         if (!leg) {
-          upper.rotation.x -= strike * (s === -1 ? 1.86 : 1.28)
-          upper.rotation.z = s * (0.12 + 0.11 * strike + 0.18 * fall)
-          lower.rotation.x -= 0.26 * strike
-          if (hero && s === -1) upper.rotation.z -= 0.13
+          upper.rotation.z = s * (0.12 + 0.18 * fall + 0.25 * buckle)
+          if (hero) {
+            if (s === -1) {
+              upper.rotation.x += 0.46 * wind - 1.31 * strike - 0.48 * pull
+              upper.rotation.z +=
+                -0.13 - 0.68 * wind + 0.24 * strike - 0.44 * pull
+              lower.rotation.x -= 1.32 * wind + 0.14 * strike + 0.94 * pull
+            } else {
+              upper.rotation.x -= 1.35 * reach
+              lower.rotation.x -= 0.28 * reach
+              upper.rotation.z -= 0.23 * reach
+            }
+          }
           if (p.preview && s === -1) {
             upper.rotation.x = -0.31
             lower.rotation.x = -1.12
           }
         } else {
-          lower.rotation.x += fall * 0.68 + impact * 0.83
-          upper.rotation.x -= fall * 0.42
+          lower.rotation.x +=
+            fall * 0.68 +
+            impact * 0.83 +
+            1.17 * buckle +
+            reach * (s < 0 ? 0.23 : 0.48)
+          upper.rotation.x -=
+            fall * 0.42 + 0.61 * buckle + reach * (s < 0 ? 0.48 : 0.04)
         }
       }
+      shade.position.z = body.position.z
       shade.visible = !p.y && !p.dead
     },
   }
@@ -685,12 +716,16 @@ class ImpactEffects {
   draw(m, guards, f) {
     const death = m.death,
       age = death?.age ?? Infinity
-    this.light.intensity = age < 0.15 ? 15 * (1 - age / 0.15) : 0
-    this.flash.visible = this.tracer.visible = age < 0.135
+    const shot = death ? null : m.shot
+    const shotAge = shot ? m.time - shot.time : death?.shooter ? age : Infinity
+    this.light.intensity = shotAge < 0.15 ? 15 * (1 - shotAge / 0.15) : 0
+    this.flash.visible = this.tracer.visible = shotAge < 0.135
     if (this.flash.visible) {
-      const muzzle = guards[m.guards.indexOf(death.shooter)].muzzle
+      const muzzle =
+        guards[m.guards.indexOf(shot?.shooter || death.shooter)].muzzle
       const from = muzzle.getWorldPosition(this.flash.position)
-      const hit = new T.Vector3(m.body.x, 1.19 + m.body.y, m.body.z)
+      const target = shot?.hit || m.body
+      const hit = new T.Vector3(target.x, 1.19 + (target.y || 0), target.z)
       this.light.position.copy(from)
       this.tracer.position.lerpVectors(from, hit, 0.5)
       this.tracer.scale.z = from.distanceTo(hit)
@@ -700,9 +735,14 @@ class ImpactEffects {
     let drops = 0,
       pools = 0
     for (const p of [...m.guards, m.body]) {
-      if (!p.dead || p.f !== f) continue
+      if (!p.dead || p.f !== f || p === m.host || p.droppedAt != null) continue
       const a =
-        p === m.body ? age : m.time - p.deadAt + (death?.age || 0) - 0.19
+        p === m.body
+          ? age
+          : m.time -
+            p.deadAt +
+            (death?.age || 0) -
+            (p.weapon === 'knife' ? 0.4 : 0)
       if (a < 0) continue
       if (a > 0.38) {
         const r = Math.min(0.84, (a - 0.38) * 0.8)
@@ -1371,7 +1411,7 @@ export class View {
       (!s && m.walking) || !!m.command,
       s || m.crouch,
     )
-    this.spirit.root.visible = s && !m.puppet
+    this.spirit.root.visible = s && !m.puppet && !m.host
     this.spirit.pose(m.player, t, m.walking)
     this.walkers.forEach((w, i) => {
       w.root.visible = !menu && f === 3
@@ -1398,13 +1438,26 @@ export class View {
         )
       }
       o.pose(
-        a.dead
-          ? { ...a, fall: m.time - a.deadAt + (m.death?.age || 0) }
-          : m.death?.shooter === a
-            ? { ...a, firing: true, shotAge: m.death.age }
-            : a,
+        a === m.host
+          ? {
+              ...a,
+              dead: false,
+              controlled: true,
+              firing: true,
+              shotAge: m.shot ? m.time - m.shot.time : 1,
+            }
+          : a.dead
+            ? {
+                ...a,
+                fall: m.time - (a.droppedAt ?? a.deadAt) + (m.death?.age || 0),
+              }
+            : m.death?.shooter === a
+              ? { ...a, firing: true, shotAge: m.death.age }
+              : a,
         t + i,
-        !a.dead && a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1),
+        a === m.host
+          ? m.walking
+          : !a.dead && a.freeze <= 0 && (!a.sees || dist(a, m.body) > 1),
       )
     })
     this.civs.forEach((o, i) => {
@@ -1439,6 +1492,12 @@ export class View {
       c.lookAt(mobile ? 1.65 : -1.7, mobile ? 1.9 : 1.62, 16)
     } else {
       const target = new T.Vector3(p.x, 1.42 + (p.y || 0), p.z)
+      // Orbit toward the knife hand before testing the camera path for cover.
+      const focus =
+        m.body.attack && !s
+          ? Math.sin((Math.PI * m.body.attack) / 1.12) ** 2
+          : 0
+      yaw -= focus * 0.92
       let reach = 4.2
       for (let r = 0.25; r <= 4.2; r += 0.16) {
         const x = p.x - Math.sin(yaw) * r,
@@ -1448,7 +1507,7 @@ export class View {
             (b) =>
               Math.abs(x - b.x) < b.w / 2 + 0.21 &&
               Math.abs(z - b.z) < b.d / 2 + 0.21 &&
-              !(s && b.type === 'crate'),
+              !(s && !m.host && b.type === 'crate'),
           )
         ) {
           reach = Math.max(0.28, r - 0.19)
@@ -1467,8 +1526,23 @@ export class View {
         target.y + 0.17,
         target.z - Math.cos(yaw) * 1.4,
       )
+      if (focus && reach > 1.3) {
+        c.translateZ(-Math.min(1.25, reach * 0.36) * focus)
+        const center = 0.4 + (m.body.approach || 0)
+        const aim = new T.Vector3(
+          p.x + center * Math.sin(p.yaw),
+          1.04,
+          p.z + center * Math.cos(p.yaw),
+        )
+        const normal = new T.Vector3(
+          target.x + Math.sin(yaw) * 1.4,
+          target.y + 0.17,
+          target.z - Math.cos(yaw) * 1.4,
+        )
+        c.lookAt(normal.lerp(aim, focus))
+      }
       if (reach < 1)
-        (m.puppet
+        (m.puppet || m.host
           ? this.guards[m.guards.indexOf(p)]
           : s
             ? this.spirit

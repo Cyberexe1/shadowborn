@@ -175,6 +175,10 @@ export class Mission {
   constructor(lockdown = false, lethal = true) {
     this.lethal = lethal
     this.death = null
+    this.host = null
+    this.shot = null
+    this.invulnerable = 0
+    this.lives = 3
     this.airRaid = lockdown === 'air'
     this.city = this.airRaid || lockdown === 'city'
     lockdown = this.lockdown = lockdown === true
@@ -351,6 +355,11 @@ export class Mission {
     this.say('F scans • Enter a violet shadow and press R to control')
   }
   recall() {
+    if (this.host) {
+      this.host.droppedAt = this.time
+      this.host = null
+      this.shot = null
+    }
     this.release()
     this.command = null
     this.left = 0
@@ -366,6 +375,7 @@ export class Mission {
     }
   }
   scan() {
+    if (this.host) return false
     if (!this.detached || this.puppet)
       return this.say('Detach with Q to use shadow sight.')
     this.ping = 1
@@ -441,6 +451,7 @@ export class Mission {
     return count
   }
   echo() {
+    if (this.host) return false
     if (!this.detached || this.puppet) {
       this.say('Detach with Q to cast an echo.')
       return false
@@ -481,6 +492,125 @@ export class Mission {
       }
     }
   }
+  fallenTarget() {
+    if (
+      this.detached ||
+      this.body.attack > 0 ||
+      this.death ||
+      this.outcome ||
+      this.air
+    )
+      return null
+    return (
+      this.guards
+        .filter(
+          (g) =>
+            g.dead &&
+            !g.spent &&
+            this.time - g.deadAt >= 1.12 &&
+            dist(this.body, g) < 2.6 &&
+            clear(this.body, g),
+        )
+        .sort((a, b) => dist(a, this.body) - dist(b, this.body))[0] || null
+    )
+  }
+  controlFallen() {
+    if (this.host) {
+      this.recall()
+      return true
+    }
+    const g = this.fallenTarget()
+    if (!g) {
+      this.say('Stand beside a fallen guard in human form.')
+      return false
+    }
+    g.spent = true
+    this.player = this.host = g
+    this.left = 60
+    this.shot = null
+    this.command = null
+    this.say('Guard linked • Aim with drag • Space to fire • T releases', 3)
+    return true
+  }
+  aimTarget(yaw) {
+    if (!this.host) return null
+    const p = this.host
+    let best = null,
+      score = Infinity
+    for (const g of this.guards) {
+      if (g.dead || g.f !== p.f || !clear(p, g)) continue
+      const d = dist(p, g)
+      const off = Math.abs(
+        Math.atan2(
+          Math.sin(Math.atan2(g.x - p.x, p.z - g.z) - yaw),
+          Math.cos(Math.atan2(g.x - p.x, p.z - g.z) - yaw),
+        ),
+      )
+      if (d <= 24 && off < 0.18 && off + 0.004 * d < score) {
+        best = g
+        score = off + 0.004 * d
+      }
+    }
+    return best
+  }
+  fire(yaw) {
+    if (
+      !this.host ||
+      this.death ||
+      this.outcome ||
+      (this.shot && this.time - this.shot.time < 0.32)
+    )
+      return false
+    const p = this.host,
+      target = this.aimTarget(yaw)
+    let hit = target
+    if (!hit) {
+      hit = point(p.x, p.z, p.f)
+      for (let i = 1; i <= 96; i++) {
+        const candidate = point(
+          p.x + Math.sin(yaw) * i * 0.25,
+          p.z - Math.cos(yaw) * i * 0.25,
+          p.f,
+        )
+        if (solid(candidate, false, 0.03)) break
+        hit = candidate
+      }
+    }
+    p.yaw = Math.atan2(hit.x - p.x, hit.z - p.z)
+    this.shot = { shooter: p, time: this.time, hit }
+    if (target) {
+      this.defeat(target, 'pistol')
+      this.say('Patrol down', 1)
+    }
+    this.noise(p, 14, 'Gunshot')
+    return true
+  }
+  defeat(g, weapon) {
+    g.clue = null
+    g.dead = true
+    g.weapon = weapon
+    g.deadAt = this.time
+    g.sees = false
+    g.alert = g.tag = 0
+  }
+  respawn() {
+    if (!this.restartDue || !this.lives) return false
+    this.death = null
+    this.body = this.player = { ...spawn(), f: this.city ? 3 : 0, yaw: Math.PI }
+    this.heat = this.air = this.alarm = 0
+    this.trail = []
+    this.shot = this.pulse = this.report = null
+    this.invulnerable = 3
+    for (const c of this.team) c.state = 'waiting'
+    this.say(
+      'Back at extraction • ' +
+        this.lives +
+        (this.lives === 1 ? ' life' : ' lives') +
+        ' left',
+      3,
+    )
+    return true
+  }
   takedown() {
     const g = this.knifeTarget()
     if (!g) {
@@ -493,16 +623,15 @@ export class Mission {
       return false
     }
     this.body.yaw = Math.atan2(g.x - this.body.x, g.z - this.body.z)
-    this.body.attack = 0.78
-    g.clue = null
-    g.dead = true
-    g.deadAt = this.time
-    g.sees = false
-    g.alert = g.tag = 0
-    this.say('Guard eliminated', 1.6)
+    this.body.attack = 1.12
+    this.body.approach = dist(this.body, g) - 0.57
+    g.yaw = this.body.yaw
+    this.defeat(g, 'knife')
+    this.noteTime = 0
     return true
   }
   possess() {
+    if (this.host) return false
     if (this.puppet) {
       this.release()
       return
@@ -521,6 +650,7 @@ export class Mission {
     this.recoverCodes(false)
   }
   exchange() {
+    if (this.host) return false
     if (!this.detached || this.puppet || this.swapped)
       return this.say('Exchange requires a free shadow.')
     if (
@@ -557,6 +687,7 @@ export class Mission {
     )
   }
   memory() {
+    if (this.host) return false
     if (this.city)
       return this.say('F scans houses and rooftops while detached.')
     if (!this.detached || this.puppet)
@@ -570,6 +701,7 @@ export class Mission {
     this.ping = 3
   }
   interact(direction = 1) {
+    if (this.host) return false
     if (this.puppet) {
       if (direction < 0 || this.radioUsed)
         return this.say('R to release control')
@@ -660,7 +792,8 @@ export class Mission {
   shoot(g, angle) {
     if (this.outcome || this.death) return
     if (this.detached) this.recall()
-    g.yaw = angle
+    this.lives--
+    if (g) g.yaw = angle
     this.walking = this.running = this.crouch = false
     this.body.attack = 0
     this.body.dead = true
@@ -668,7 +801,7 @@ export class Mission {
     this.heat = 100
   }
   get restartDue() {
-    return this.death !== null && this.death.age >= 3
+    return this.death !== null && this.death.age >= 3 - 1e-8
   }
   update(dt, dx, dz, fast, crouch) {
     if (this.death) {
@@ -678,6 +811,7 @@ export class Mission {
     }
     if (this.outcome) return
     this.time += dt
+    this.invulnerable = Math.max(0, this.invulnerable - dt)
     if (this.airRaid && !this.remaining) {
       this.outcome = 'Transmission lost'
       return
@@ -692,7 +826,10 @@ export class Mission {
     this.dark = this.dark.map((x) => Math.max(0, x - dt))
     if (this.detached) {
       this.left -= dt
-      if (this.left < 1e-8) this.recall()
+      if (this.left < 1e-8) {
+        this.recall()
+        return
+      }
       if (this.puppet && (this.timer -= dt) <= 0) this.release()
     }
     const a = this.actor,
@@ -701,15 +838,17 @@ export class Mission {
     this.air = Math.max(0, this.air - dt)
     b.y = 8 * this.air * (0.68 - this.air)
     this.crouch = crouch && !this.detached
-    const speed = this.puppet
-      ? 3
-      : this.detached
-        ? 6.6
-        : crouch
-          ? 2.15
-          : fast
-            ? 6.2
-            : 3.95
+    const speed = this.host
+      ? 4.3
+      : this.puppet
+        ? 3
+        : this.detached
+          ? 6.6
+          : crouch
+            ? 2.15
+            : fast
+              ? 6.2
+              : 3.95
     const len = Math.hypot(dx, dz)
     this.walking = len > 0.1 && !b.attack
     const oldX = b.x,
@@ -720,7 +859,7 @@ export class Mission {
         a,
         (dx / len) * dt * speed,
         (dz / len) * dt * speed,
-        this.detached && !this.puppet,
+        this.detached && !this.puppet && !this.host,
       )
     }
     this.running =
@@ -772,13 +911,15 @@ export class Mission {
       w.yaw = (i === 0 ? 0 : Math.PI / 2) + (Math.cos(u) < 0 ? Math.PI : 0)
     })
     const sheltered =
-      this.city &&
-      b.f === 3 &&
-      Math.abs(b.x) <= 2.5 &&
-      Math.abs(b.z - 21) <= 2.5
+      this.invulnerable > 0 ||
+      (this.city &&
+        b.f === 3 &&
+        Math.abs(b.x) <= 2.5 &&
+        Math.abs(b.z - 21) <= 2.5)
     const drone = this.drone(b.f)
     const illuminated = drone && !sheltered && dist(b, drone) < 2.4
     let exposure = illuminated ? 39 : hit ? 50 : 0
+    if (this.invulnerable > 0) exposure = 0
     if (hit) this.alarm = 4
     for (const g of this.guards) {
       if (g.dead) continue
@@ -807,6 +948,7 @@ export class Mission {
         const fallen = this.guards.find(
           (o) =>
             o.dead &&
+            o !== this.host &&
             !o.reported &&
             this.time - o.deadAt > 0.9 &&
             dist(o, g) < range &&
@@ -840,6 +982,7 @@ export class Mission {
       const l = this.lures[g.f]
       const hunt =
         g.hunter &&
+        !this.host &&
         this.detached &&
         !this.puppet &&
         !this.dark[g.f] &&
@@ -874,6 +1017,6 @@ export class Mission {
       0,
       100,
     )
-    if (this.heat >= 100 && !this.outcome) this.outcome = 'Signal lost'
+    if (this.heat >= 100 && !this.outcome) this.shoot(null, 0)
   }
 }
