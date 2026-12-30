@@ -432,6 +432,9 @@ export class Mission {
     this.guards = patrols.map(([x, z, a, b, f], i) => ({
       serial: i,
       boss: this.finale && i === 8,
+      elite: this.finale
+        ? { 2: 'Tracker', 4: 'Marksman', 6: 'Tracker', 7: 'Marksman' }[i] || ''
+        : '',
       armor: this.finale && i === 8 ? 2 : 0,
       commander: this.finale
         ? [1, 3, 5, 8].includes(i)
@@ -559,6 +562,62 @@ export class Mission {
       for (const c of this.civs) c.known = true
     this.checkpoint = this.safe
   }
+  has(id) {
+    return this.perk === id || !!this.skills?.has(id)
+  }
+  wardenPattern(dt) {
+    const boss = this.guards[8]
+    if (
+      !this.finale ||
+      this.actor.f !== 8 ||
+      boss.dead ||
+      boss.freeze > 0 ||
+      !boss.armor ||
+      this.puppet === boss
+    ) {
+      this.trap = null
+      this.trapAt = 0
+      return
+    }
+    if (!this.trapAt) this.trapAt = this.time + 3
+    if (this.time < this.trapAt) return
+    if (!this.trap) {
+      const target = this.actor
+      if (this.concealed || !clear(boss, target) || dist(boss, target) > 18)
+        return
+      const lane = (this.pattern || 0) % 2 === 1
+      this.trap = {
+        ...point(target.x, target.z, 8),
+        lane,
+        until: this.time + (boss.armor === 1 ? 1.65 : 2.2),
+      }
+      this.pattern = (this.pattern || 0) + 1
+      this.say(
+        lane
+          ? 'Warden sweep • Step sideways'
+          : 'Rift marked • Leave the circle',
+        2,
+      )
+      return
+    }
+    const t = this.trap
+    if (this.time < t.until) return
+    this.trap = null
+    this.trapAt = this.time + (boss.armor === 1 ? 2.1 : 3.5)
+    const hit = t.lane
+      ? Math.abs(this.actor.x - t.x) < 1.35
+      : dist(t, this.actor) < 2.4
+    if (
+      !hit ||
+      this.invulnerable > 0 ||
+      this.concealed ||
+      !clear(boss, this.actor)
+    )
+      return
+    if (this.detached) this.recall()
+    this.taint(t.lane ? 18 : 24)
+    this.say('Rift hit • Corruption rising', 2)
+  }
   melee() {
     if (
       this.death ||
@@ -579,7 +638,7 @@ export class Mission {
     this.body.punch = 0.36
     this.body.stepIn = Math.max(0, dist(this.body, g) - 0.96)
     g.stagger = 0.56
-    this.nextMelee = this.time + 4
+    this.nextMelee = this.time + (this.has('stun') ? 2.5 : 4)
     g.freeze = 1.8
     this.noise(this.body, 5, 'Struggle')
     this.say('Stunned • Move behind or escape', 1.5)
@@ -594,7 +653,7 @@ export class Mission {
   }
   taint(n) {
     this.corruption = clamp(
-      this.corruption + n - (n > 0 && this.perk === 'calm' ? 6 : 0),
+      this.corruption + n - (n > 0 && this.has('calm') ? 6 : 0),
       0,
       100,
     )
@@ -622,7 +681,10 @@ export class Mission {
     )
       return false
     this.uses--
-    this.clone = { ...this.player, until: this.time + 9 }
+    this.clone = {
+      ...this.player,
+      until: this.time + (this.has('echo') ? 14 : 9),
+    }
     this.lures[this.player.f] = this.clone
     this.taint(14)
     return true
@@ -631,7 +693,7 @@ export class Mission {
     if (!this.detached || this.host || this.puppet || !this.uses) return false
     const p = this.player
     let q
-    for (let i = 1; i <= 24; i++) {
+    for (let i = 1; i <= (this.has('blink') ? 32 : 24); i++) {
       const next = point(
         p.x + (Math.sin(yaw) * i) / 4,
         p.z - (Math.cos(yaw) * i) / 4,
@@ -755,9 +817,9 @@ export class Mission {
     this.player = { ...this.body }
     this.charges--
     this.known.clear()
-    this.left = this.perk === 'reach' ? 40 : 30
+    this.left = this.has('reach') ? 40 : 30
     this.scans = 5
-    this.uses = 2
+    this.uses = this.has('focus') ? 3 : 2
     this.say('F scans • Enter a violet shadow and press R to control')
   }
   recall() {
@@ -806,7 +868,7 @@ export class Mission {
         this.scans--
         this.known.add(g)
       }
-      g.tag = this.time + 60
+      g.tag = this.time + (this.has('mark') ? 90 : 60)
       tags++
     }
     this.say(tags + ' patrols marked • ' + found + ' civilians located', 2)
@@ -853,7 +915,7 @@ export class Mission {
     let count = 0
     for (const g of this.guards) {
       if (
-        dist(g, p) <= radius &&
+        dist(g, p) <= radius * (g.elite === 'Tracker' ? 1.6 : 1) &&
         clear(g, p) &&
         this.investigate(g, p, cause, cause === 'Echo' ? 7 : 3.5)
       )
@@ -1071,13 +1133,16 @@ export class Mission {
     g.spent = g.looted = true
     this.armed = true
     this.body.mag ??= 6
-    this.body.reserve = Math.min(30, (this.body.reserve || 0) + 6)
+    this.body.reserve = Math.min(
+      30,
+      (this.body.reserve || 0) + (this.has('supply') ? 12 : 6),
+    )
     this.say('Pistol taken • J fire • R reload')
   }
   reload() {
     const p = this.gunner
     if (!p || p.loading || !p.reserve || p.mag >= 6) return false
-    p.loading = this.perk === 'quick' ? 0.72 : 1.4
+    p.loading = this.has('quick') ? 0.72 : 1.4
     return true
   }
   fire(yaw) {
@@ -1287,7 +1352,7 @@ export class Mission {
     this.puppet = g
     this.timer = Math.min(10, this.left)
     this.possessed = true
-    g.tag = this.time + 60
+    g.tag = this.time + (this.has('mark') ? 90 : 60)
     g.alert = 0
     this.say('Guard controlled • E orders a stand-down • R releases.')
     this.recoverCodes(false)
@@ -1539,6 +1604,7 @@ export class Mission {
           this.investigate(w, this.body, 'Pulse', 4)
       }
     } else this.pulseAt = 0
+    this.wardenPattern(dt)
     const punch = this.body.punch || 0
     this.body.punch = Math.max(0, punch - dt)
     if (punch > 0.18) {
@@ -1555,7 +1621,7 @@ export class Mission {
       this.detached &&
       !this.host &&
       !this.puppet &&
-      this.corruption >= 75 &&
+      this.corruption >= (this.has('anchor') ? 90 : 75) &&
       this.time % 5 < 0.45 &&
       !this.concealed
     ) {
@@ -1640,7 +1706,7 @@ export class Mission {
       !this.air &&
       (oldX !== b.x || oldZ !== b.z)
     if (this.running && this.time >= this.nextStep) {
-      this.noise(b, 4, 'Footsteps')
+      this.noise(b, this.has('silence') ? 2 : 4, 'Footsteps')
       this.nextStep = this.time + 0.52
     }
     if (this.detached && this.command) {
@@ -1664,7 +1730,7 @@ export class Mission {
         c.z += (q.z - c.z) * k
       })
       if (dist(b, this.exit) < 2.7 && this.team.length) {
-        this.taint(-18 * this.team.length)
+        this.taint((this.has('rescue') ? -30 : -18) * this.team.length)
         this.checkpoint++
         for (const c of this.team) c.state = 'safe'
         this.say('Evacuated • ' + this.safe + ' / 3 safe')
@@ -1711,12 +1777,13 @@ export class Mission {
         angle = Math.atan2(b.x - g.x, b.z - g.z)
       const range =
         (this.dark[g.f] ? (this.lockdown || this.city ? 2.4 : 4) : 8.5) *
-        (this.crouch ? 0.62 : 1)
+        (this.crouch ? 0.62 : 1) *
+        (g.elite === 'Marksman' ? 1.32 : 1)
       g.sees =
         !sheltered &&
         d < range &&
         ((!this.lethal && d < (this.crouch ? 0.38 : 0.83)) ||
-          Math.cos(angle - g.yaw) > 0.65) &&
+          Math.cos(angle - g.yaw) > (g.elite === 'Marksman' ? 0.86 : 0.65)) &&
         clear(g, b)
       if (g.sees && this.lethal && !this.outcome) {
         this.shoot(g, angle)
@@ -1806,7 +1873,7 @@ export class Mission {
             : g.alert
               ? 2.45
               : investigating
-                ? g.clue.cause === 'Flanking'
+                ? g.elite === 'Tracker' || g.clue.cause === 'Flanking'
                   ? 2.55
                   : 1.8
                 : 1.08)

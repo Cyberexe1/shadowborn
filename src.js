@@ -1,3 +1,5 @@
+import { Comms } from './comms.js'
+import { train, paths, nodes, actions, bind, esdf } from './training.js'
 import '@fontsource/barlow-condensed/latin-700.css'
 import '@fontsource/barlow-condensed/latin-500.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -81,8 +83,11 @@ function dialog(title, copy, choices, category = 'UMBRA   /   FIELD MANUAL') {
   keys.clear()
   joy = [0, 0]
   $('category').textContent = category
-  document.querySelector('h2').textContent = title
+  const sameTitle = panel.querySelector('h2').textContent === title
+  panel.querySelector('h2').textContent = title
+  const scroll = sameTitle ? $('copy').scrollTop : 0
   $('copy').innerHTML = copy
+  $('copy').scrollTop = scroll
   $('choices').replaceChildren()
   for (const [i, [text, action]] of choices.entries()) {
     const b = document.createElement('button')
@@ -96,11 +101,13 @@ function dialog(title, copy, choices, category = 'UMBRA   /   FIELD MANUAL') {
     $('choices').append(b)
   }
   if (!panel.open) panel.showModal()
+  window.speechSynthesis?.cancel()
   panel.scrollTop = 0
 }
 panel.oncancel = (e) => {
   e.preventDefault()
   if (!m.outcome) {
+    captureKey = null
     panel.close()
     paused = false
   }
@@ -184,7 +191,7 @@ function pause() {
   )
 }
 function how() {
-  dialog('Field guide', guide, [
+  dialog('Field guide', hints(guide), [
     [home ? 'Back' : 'Resume', () => {}],
     ...(home ? [['Deploy', start]] : []),
   ])
@@ -467,13 +474,31 @@ const stories = [
     'The last stretcher crosses the forest line. For once, the radio is quiet.',
   ],
 ]
+const archive = [
+  [
+    'SEAL ORDER 01',
+    'Officer Arun, close the gate. Your sister is still inside.',
+  ],
+  [
+    'INTAKE LOG 02',
+    'Three wristbands still transmitting. Cancel the evacuation.',
+  ],
+  ['CIVIL BAND 03', 'If you can hear me, leave one window lit.'],
+  [
+    'FLIGHT LOG 04',
+    'The pilot heard two versions of my voice. One told him to turn back.',
+  ],
+  ['LAB TAPE 05', 'Subject refused the order. His shadow moved before he did.'],
+]
 function caption(i, reply) {
+  $('story').classList.remove('archive')
   const [sender, message, answer] = stories[i]
   $('speaker').textContent = reply
     ? 'ARUN'
     : sender.toUpperCase() + '  /  RADIO'
   $('line').textContent = reply ? answer : message
   $('heading').hidden = reply
+  speak(reply ? 'Arun' : sender, reply ? answer : message)
 }
 const perks = ['', 'reach', 'quick', 'calm']
 const xp = () =>
@@ -484,79 +509,228 @@ const set = (k, v) => {
   } catch {}
 }
 let alternate = !!read('sbAlt')
-let quality = read('sbQuality') % 3,
+let quality = read('sbQuality') % 4,
   sensitivity = read('sbSensitivity') % 3,
   perk = read('sbPerk') % 4
+let adaptiveScale = 1,
+  frameSum = 0,
+  frameCount = 0
+function adapt(dt) {
+  if (quality !== 3 || paused || home || m.intro || dt <= 0 || dt > 0.3) return
+  frameSum += dt
+  frameCount++
+  if (frameSum < 3) return
+  const fps = frameCount / frameSum
+  const next = clamp(
+    adaptiveScale + (fps < 32 ? -0.12 : fps > 52 ? 0.06 : 0),
+    0.64,
+    Math.min(1.3, devicePixelRatio),
+  )
+  frameSum = frameCount = 0
+  if (next !== adaptiveScale) {
+    adaptiveScale = next
+    applyGraphics()
+  }
+}
 function applyGraphics() {
   view.renderer.setPixelRatio(
-    Math.min(devicePixelRatio, [1.45, 0.8, 1][quality]),
+    Math.min(devicePixelRatio, [1.45, 0.8, 1, adaptiveScale][quality]),
   )
   view.resize()
 }
-function settings() {
-  const names = [
-    'None',
-    'Reach · +10s shadow',
-    'Quick hands · faster reload',
-    'Calm · −6 corruption per use',
-  ]
-  const choices = [
-    [
-      'Back',
-      () => {
-        if (!home) pause()
-      },
-    ],
-    [
-      'Movement · ' + (alternate ? 'ESDF' : 'WASD'),
-      () => {
-        alternate = !alternate
-        set('sbAlt', Number(alternate))
-        settings()
-      },
-    ],
-    [
-      'Graphics · ' + ['High', 'Low', 'Balanced'][quality],
-      () => {
-        quality = (quality + 1) % 3
-        set('sbQuality', quality)
-        applyGraphics()
-        settings()
-      },
-    ],
-    [
-      'Look · ' + ['Normal', 'Slow', 'Fast'][sensitivity],
-      () => {
-        sensitivity = (sensitivity + 1) % 3
-        set('sbSensitivity', sensitivity)
-        settings()
-      },
-    ],
-  ]
-  names.forEach((n, i) => {
-    if (i * 100 <= xp())
-      choices.push([
-        (perk === i ? '✓ ' : '') + n,
-        () => {
-          perk = i
-          set('sbPerk', i)
-          m.perk = perks[i]
-          settings()
-        },
-      ])
-  })
+const readJSON = (key, fallback) => {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+const fallback = perks[perk] ? [perks[perk]] : []
+let learned = train(
+  Array.isArray(readJSON('sbSkills', fallback))
+    ? readJSON('sbSkills', fallback)
+    : [],
+  xp(),
+)
+let bindings = alternate ? { ...esdf } : {}
+const savedKeys = readJSON('sbControls', {})
+if (savedKeys && typeof savedKeys === 'object')
+  for (const [a, k] of Object.entries(savedKeys)) bind(bindings, a, k)
+let captureKey = null
+const keyName = (a) =>
+  (bindings[a] || a)
+    .replace(/^Key|^Digit/, '')
+    .replace('ShiftLeft', 'Shift')
+    .replace('ControlLeft', 'Ctrl')
+function configure() {
+  m.skills = new Set(learned)
+  m.perk = ''
+  set('sbSkills', JSON.stringify([...learned]))
+}
+function skillTree() {
+  const balance = Math.max(0, Math.floor(xp() / 100) - learned.size)
+  const tree = paths
+    .map(
+      ([name, list]) =>
+        '<section><h3>' +
+        name +
+        '</h3>' +
+        list
+          .map(([id, title, desc, ...parents]) => {
+            const owned = learned.has(id),
+              missing = parents.filter((p) => !learned.has(p))
+            const status = owned
+              ? '✓ Learned'
+              : missing.length
+                ? 'Needs ' +
+                  missing
+                    .map((k) => nodes.find((n) => n[0] === k)[1])
+                    .join(' + ')
+                : '100 XP'
+            return (
+              '<button data-skill="' +
+              id +
+              '" ' +
+              (owned || missing.length || !balance ? 'disabled' : '') +
+              ' class="' +
+              (owned ? 'trained' : '') +
+              '"><small>' +
+              status +
+              '</small><strong>' +
+              title +
+              '</strong>' +
+              desc +
+              '</button>'
+            )
+          })
+          .join('') +
+        '</section>',
+    )
+    .join('')
   dialog(
-    'Field skills',
+    'Skill tree',
     '<b>' +
       xp() +
-      ' XP</b>   ESDF mode moves Use to W and Scan or Focus to A. Each new rescue in your best mission records earns 100 XP. Equip one skill.\n\n100 · Extend shadow time by 10 seconds.\n200 · Reload in 0.72 seconds.\n300 · Reduce corruption gain by 6.\n\nEquipped · ' +
-      names[perk],
-    choices,
+      ' XP earned · ' +
+      balance +
+      ' points available</b>\nEvery new rescue in a mission record grants one point. Learn both middle skills to unlock the final rank.<div class="branches">' +
+      tree +
+      '</div>',
+    [
+      ['Back', settings],
+      [
+        'Refund all points',
+        () => {
+          learned.clear()
+          configure()
+          skillTree()
+        },
+      ],
+    ],
+    'AGENT   /   TRAINING',
+  )
+  for (const b of $('copy').querySelectorAll('[data-skill]'))
+    b.onclick = () => {
+      learned = train([...learned, b.dataset.skill], xp())
+      configure()
+      skillTree()
+    }
+}
+function keyboard() {
+  captureKey = null
+  dialog(
+    'Keyboard',
+    '<span id="keyHelp">Select an action, then press a key. Conflicts swap automatically. Escape cancels.</span><div class="keygrid">' +
+      Object.entries(actions)
+        .map(
+          ([a, name]) =>
+            '<button data-bind="' +
+            a +
+            '">' +
+            name +
+            ' <b>' +
+            keyName(a) +
+            '</b></button>',
+        )
+        .join('') +
+      '</div>',
+    [
+      ['Back', settings],
+      ['WASD defaults', () => saveKeys({})],
+      ['ESDF defaults', () => saveKeys({ ...esdf })],
+    ],
+    'AGENT   /   CONTROLS',
+  )
+  for (const b of $('copy').querySelectorAll('[data-bind]'))
+    b.onclick = () => {
+      captureKey = b.dataset.bind
+      $('keyHelp').textContent =
+        'Press a key for ' + actions[captureKey] + '. Escape cancels.'
+      b.querySelector('b').textContent = '…'
+    }
+}
+function saveKeys(map) {
+  bindings = map
+  set('sbControls', JSON.stringify(map))
+  set('sbAlt', 0)
+  keyboard()
+}
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!captureKey || !panel.open || !$('keyHelp')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.code === 'Escape') return keyboard()
+    if (bind(bindings, captureKey, e.code)) saveKeys(bindings)
+    else
+      $('keyHelp').textContent =
+        'Choose a letter, digit, punctuation, Space, Tab, left Shift or left Ctrl.'
+  },
+  true,
+)
+function settings() {
+  captureKey = null
+  dialog(
+    'Field kit',
+    '<b>' +
+      xp() +
+      ' XP · ' +
+      learned.size +
+      ' skills active</b>\nProgress is saved in this browser.',
+    [
+      [
+        'Back',
+        () => {
+          if (!home) pause()
+        },
+      ],
+      ['Skill tree', skillTree],
+      ['Keyboard', keyboard],
+      [
+        'Graphics · ' + ['High', 'Low', 'Balanced', 'Adaptive'][quality],
+        () => {
+          quality = (quality + 1) % 4
+          set('sbQuality', quality)
+          applyGraphics()
+          settings()
+        },
+      ],
+      [
+        'Look · ' + ['Normal', 'Slow', 'Fast'][sensitivity],
+        () => {
+          sensitivity = (sensitivity + 1) % 3
+          set('sbSensitivity', sensitivity)
+          settings()
+        },
+      ],
+    ],
     'AGENT   /   SETTINGS',
   )
 }
 $('kit').onclick = settings
 function skip() {
+  if (m.intro) window.speechSynthesis?.cancel()
   if (!home) $('hud').hidden = false
   m.intro = 0
   $('story').hidden = true
@@ -565,15 +739,20 @@ $('skip').onclick = skip
 function deploy() {
   start()
   const i = operations.indexOf(operation())
-  m.intro = 8
+  m.intro = 12
   $('hud').hidden = true
   $('story').hidden = false
   $('chapter').textContent =
     'CHAPTER 0' + (i + 1) + '   /   ' + operation().place
   $('heading').textContent = operation().name
-  caption(i, false)
+  $('story').classList.add('archive')
+  $('speaker').textContent = archive[i][0]
+  $('line').textContent = archive[i][1]
+  $('heading').hidden = true
+  speak('Watch', archive[i][1])
 }
 function saveRun() {
+  set(scoreKey() + 'Saved', Math.max(m.safe, read(scoreKey() + 'Saved')))
   if (m.safe === 3) {
     set(scoreKey() + 'HasSave', 0)
     return
@@ -600,8 +779,12 @@ const preferred =
   read('shadowbornSelected')
 select(operations[preferred - 1]?.id ?? false)
 function start() {
+  footsteps = 0
   m = new Mission(selected, lethal)
-  m.perk = perks[perk]
+  configure()
+  comms = new Comms(operations.indexOf(operation()))
+  $('comms').textContent = ''
+  window.speechSynthesis?.cancel()
   skip()
   $('loss').hidden = true
   $('modeRule').textContent = lethal ? 'ONE SHOT' : 'CLASSIC'
@@ -631,6 +814,7 @@ function start() {
   sound(420, 680)
 }
 function title() {
+  window.speechSynthesis?.cancel()
   skip()
   home = true
   paused = false
@@ -645,30 +829,67 @@ $('start').onclick = deploy
 const scoreAudio = new Audio()
 scoreAudio.loop = true
 scoreAudio.volume = 0.21
-let footsteps = 0,
-  radioTime = 0
-async function scoreSound() {
-  if (!autoplay) {
-    scoreAudio.pause()
+let footsteps = 0
+const pursuit = new Audio()
+pursuit.loop = true
+pursuit.volume = 0
+let comms
+function speak(name, line) {
+  if (!autoplay || !window.speechSynthesis || !window.SpeechSynthesisUtterance)
     return
-  }
+  const voice = new SpeechSynthesisUtterance(line)
+  const voices = speechSynthesis
+    .getVoices()
+    .filter((v) => v.lang.startsWith('en'))
+  const first = ['Watch', 'Arun'].includes(name)
+  voice.voice = voices[first ? 0 : 1] || voices[0] || null
+  voice.pitch = first ? 0.86 : 1.08
+  voice.rate = first ? 1.02 : 1.1
+  voice.volume = 0.72
+  speechSynthesis.speak(voice)
+}
+async function soundtrack(track, file) {
   try {
-    if (!scoreAudio.src)
-      scoreAudio.src =
-        'data:audio/mpeg;base64,' +
-        (await (await fetch('/score.txt')).text()).trim()
-    if (autoplay) await scoreAudio.play()
+    if (!track.src)
+      track.src =
+        'data:audio/mpeg;base64,' + (await (await fetch(file)).text()).trim()
+    if (autoplay) await track.play()
   } catch {}
 }
-function ambience() {
+function scoreSound() {
+  if (!autoplay) {
+    scoreAudio.pause()
+    pursuit.pause()
+    return
+  }
+  soundtrack(scoreAudio, '/score.txt')
+  soundtrack(pursuit, '/pursuit.txt')
+}
+function ambience(dt) {
+  if (!home && !paused && !m.intro && !m.death && comms) {
+    const msg = comms.update(m)
+    if ($('comms').textContent !== comms.line)
+      $('comms').textContent = comms.line
+    if (msg) {
+      sound(920, 360)
+      speak(...msg)
+    }
+  }
   if (!autoplay || !audio) return
-  scoreAudio.volume = paused
-    ? 0.045
-    : home
-      ? 0.18
-      : m.heat > 0 || m.corruption >= 50 || m.guards.some((g) => g.aim)
-        ? 0.36
-        : 0.16
+  const tension =
+    !paused &&
+    !home &&
+    !m.intro &&
+    !m.death &&
+    (m.trap ||
+      m.alarm > 0 ||
+      m.heat > 0 ||
+      m.corruption >= 50 ||
+      m.guards.some((g) => g.aim))
+  pursuit.volume +=
+    ((tension ? 0.4 : 0) - pursuit.volume) *
+    (1 - Math.exp(-Math.max(0, dt) * (tension ? 4 : 1.4)))
+  scoreAudio.volume = paused ? 0.045 : home ? 0.18 : tension ? 0.105 : 0.16
   if (
     !home &&
     !paused &&
@@ -679,26 +900,6 @@ function ambience() {
   ) {
     footsteps = audio.currentTime + (m.running ? 0.27 : m.crouch ? 0.57 : 0.4)
     sound(m.crouch ? 60 : 110, 32)
-  }
-  if (
-    !home &&
-    !paused &&
-    m.report?.until > m.time &&
-    audio.currentTime > radioTime
-  ) {
-    radioTime = audio.currentTime + 6
-    sound(920, 360)
-    if (window.speechSynthesis) {
-      const msg = new SpeechSynthesisUtterance(
-        m.report.text.includes('Commander')
-          ? 'Take the flank.'
-          : 'Movement reported. Check the perimeter.',
-      )
-      msg.rate = 1.12
-      msg.volume = 0.5
-      msg.lang = 'en-US'
-      speechSynthesis.speak(msg)
-    }
   }
 }
 
@@ -766,6 +967,38 @@ function time(s) {
     .map((x) => String(x).padStart(2, '0'))
     .join(':')
 }
+function epilogue() {
+  const high = m.corruption >= 75
+  const resolve = (publish) => {
+    const text = publish
+      ? high
+        ? 'The recording names every prisoner. The final signature belongs to the thing wearing Arun’s face.'
+        : 'Mira reads the names on air. By dawn, families are waiting outside the gates. Arun gives his statement last.'
+      : high
+        ? 'The duplicate walks out with a clean record. Deep inside the lab, Arun hears the last tape unwind.'
+        : 'Arun erases the voiceprints. The survivors choose their own names. Mira keeps the key.'
+    set('sbFinalChoice', publish ? 1 : 2)
+    dialog(
+      publish ? 'Open channel' : 'A quiet crossing',
+      m.ending + '\n\n' + text,
+      [
+        ['Mission select', title],
+        ['Replay chapter', start],
+      ],
+      'LAST LIGHT   /   EPILOGUE',
+    )
+    speak('Mira', text)
+  }
+  dialog(
+    'The final tape',
+    'Mira hands you the archive. It proves who sealed the gate. It also contains every survivor’s voiceprint.',
+    [
+      ['Broadcast the evidence', () => resolve(true)],
+      ['Erase the archive', () => resolve(false)],
+    ],
+    'LAST LIGHT   /   YOUR DECISION',
+  )
+}
 function result() {
   const score =
     m.safe * 1000 +
@@ -826,6 +1059,9 @@ function result() {
       '    •    BEST ' +
       best,
     [
+      ...(m.finale && m.safe === 3
+        ? [['Decide the fate of the archive', epilogue]]
+        : []),
       ...(m.airRaid && m.safe === 3
         ? [
             [
@@ -911,7 +1147,10 @@ function action(code) {
     return
   }
   if (code === 'KeyJ' && m.gunner) {
-    if (m.fire(yaw)) gunshot()
+    if (m.fire(yaw)) {
+      gunshot()
+      pitch = Math.min(0.95, pitch + 0.037)
+    }
     return
   }
   if (code === 'KeyR' && m.gunner) {
@@ -1014,20 +1253,25 @@ function action(code) {
 }
 // Swap action keys with the movement cluster in ESDF mode.
 function mapped(code) {
-  if (!alternate) return code
   return (
-    {
-      KeyE: 'KeyW',
-      KeyW: 'KeyE',
-      KeyS: 'KeyA',
-      KeyA: 'KeyF',
-      KeyD: 'KeyS',
-      KeyF: 'KeyD',
-    }[code] || code
+    Object.keys(actions).find((a) => (bindings[a] || a) === code) ||
+    (Object.hasOwn(actions, code) ? 'Unbound' : code)
+  )
+}
+function hints(text) {
+  return text.replace(/\b(WASD|[A-Z]|Space|Shift|Ctrl|Tab)\b/g, (key) =>
+    key === 'WASD'
+      ? ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(keyName).join(' ')
+      : keyName(
+          { Ctrl: 'ControlLeft', Shift: 'ShiftLeft' }[key] ||
+            (key.length === 1 ? 'Key' + key : key),
+        ),
   )
 }
 window.addEventListener('keydown', (e) => {
   if (home || paused || m.death) return
+  if (mapped(e.code) !== 'Unbound' && Object.hasOwn(actions, mapped(e.code)))
+    e.preventDefault()
   if (
     e.code === 'Escape' ||
     e.code === 'Space' ||
@@ -1042,7 +1286,7 @@ window.addEventListener('keyup', (e) => keys.delete(mapped(e.code)))
 window.addEventListener('blur', () => {
   keys.clear()
   joy = [0, 0]
-  if (!home && !paused && !m.death) pause()
+  if (!home && !paused && !m.death && !m.intro) pause()
 })
 document.querySelector('.radar').onclick = () => action('Tab')
 const controls = [
@@ -1117,7 +1361,18 @@ $('world').onpointerup = (e) => {
     action('KeyJ')
 }
 $('world').onlostpointercapture = () => (drag = null)
+const radarUpdates = new WeakMap()
 function radar(el, p, small) {
+  const last = radarUpdates.get(el)
+  if (
+    last &&
+    last.m === m &&
+    last.f === p.f &&
+    last.actor === m.actor &&
+    m.time - last.time < 0.066
+  )
+    return
+  radarUpdates.set(el, { m, f: p.f, actor: m.actor, time: m.time })
   const c = el.getContext('2d'),
     w = el.width,
     h = el.height,
@@ -1270,19 +1525,30 @@ function hud() {
     d = m.detached,
     c = marks.getContext('2d')
   c.clearRect(0, 0, innerWidth, innerHeight)
-  $('intel').textContent = 'M · Intel ' + m.intel.length
+  $('intel').textContent = keyName('KeyM') + ' · Intel ' + m.intel.length
   if (m.access.has(f))
     for (const a of passages[f])
       if (dist(p, a) < 10 && clear(a, p))
         label(c, a, a.name.toUpperCase(), '#ff9fd6', 0.55)
   const danger = m.guards.reduce((high, g) => Math.max(high, g.aim || 0), 0)
   const threat = danger > 0
-  if (guardMode !== !!m.host) {
+  if (
+    guardMode !== !!m.host ||
+    (!Object.keys(bindings).length && !$('keys').querySelector('b'))
+  ) {
     guardMode = !!m.host
     $('keys').innerHTML = guardMode
       ? '<b>WASD</b> Move · <b>Shift</b> Sprint · <b>Drag</b> Aim · <b>F</b> Focus · <b>Space</b> Fire · <b>T</b> Release'
       : normalKeys
   }
+  if (m.trap)
+    label(
+      c,
+      m.trap,
+      m.trap.lane ? 'SWEEP · MOVE SIDEWAYS' : 'RIFT · MOVE OUT',
+      '#ff917b',
+      0.65,
+    )
   if (m.gunner) {
     // Show the bearing of each attacker even outside the camera view.
     for (const g of m.guards) {
@@ -1342,15 +1608,17 @@ function hud() {
               ? a.clue.watch
                 ? 'COVERING'
                 : '? ' + a.clue.cause.toUpperCase()
-              : a.commander && m.access.has(f)
-                ? '★ COMMANDER'
-                : a.hunter && a !== m.puppet
-                  ? 'HUNTER'
-                  : a === m.puppet
-                    ? 'CONTROL'
-                    : a.sees
-                      ? '! DETECTED'
-                      : '◇  ' + Math.round(dist(a, p)) + ' m',
+              : a.elite
+                ? a.elite.toUpperCase()
+                : a.commander && m.access.has(f)
+                  ? '★ COMMANDER'
+                  : a.hunter && a !== m.puppet
+                    ? 'HUNTER'
+                    : a === m.puppet
+                      ? 'CONTROL'
+                      : a.sees
+                        ? '! DETECTED'
+                        : '◇  ' + Math.round(dist(a, p)) + ' m',
         a.aim > 0 ? '#ff6559' : a.clue ? '#ffca7e' : '#ff7970',
         2.3,
       )
@@ -1380,6 +1648,11 @@ function hud() {
   $('lives').textContent = '♥ '.repeat(m.lives) + '♡ '.repeat(3 - m.lives)
   $('lives').setAttribute('aria-label', m.lives + ' lives remaining')
   $('taint').textContent =
+    (m.trap
+      ? (m.trap.lane ? 'Sweep ' : 'Rift ') +
+        Math.ceil(m.trap.until - m.time) +
+        's · '
+      : '') +
     (m.pulseAt ? 'Pulse ' + Math.ceil(m.pulseAt - m.time) + 's · ' : '') +
     (m.concealed ? 'Concealed · ' : '') +
     'Corruption ' +
@@ -1445,7 +1718,7 @@ function hud() {
     : threat
       ? 'TAKE COVER · ' + (aimDelay - danger).toFixed(1) + 's'
       : m.noteTime > 0
-        ? m.hint
+        ? hints(m.hint)
         : ''
   $('watch').hidden = !d
   if (d) {
@@ -1510,7 +1783,8 @@ function hud() {
   for (const [code] of controls) $('touch' + code).hidden = !!m.host
   $('touchKeyF').hidden = false
   $('touchKeyF').textContent = m.host ? 'Focus' : 'Scan'
-  $('touchSpace').hidden = !m.host
+  $('touchSpace').hidden = d && !m.host
+  $('touchSpace').textContent = m.host ? 'Fire' : 'Jump'
   $('touchKeyT').hidden = !m.host && !fallen && !m.body.attack
   $('touchKeyT').textContent = m.host
     ? 'Release'
@@ -1585,14 +1859,14 @@ function hud() {
                   : d && m.left < 6
                     ? 'Recall imminent · Q'
                     : ''
-  if (alternate) {
-    $('prompt').textContent = $('prompt')
-      .textContent.replace(/\bE\b/g, 'W')
-      .replace(/\bF\b/g, 'A')
-    $('keys').textContent =
-      'ESDF · Move   W · Use   A · Scan or focus   K · Knife   T · Control   H · Guide'
-  } else if (!guardMode && $('keys').textContent.startsWith('ESDF'))
-    $('keys').innerHTML = normalKeys
+  if (Object.keys(bindings).length) {
+    $('prompt').textContent = hints($('prompt').textContent)
+    $('keys').textContent = hints(
+      guardMode
+        ? 'WASD Move · Shift Sprint · F Focus · Space Fire · T Release'
+        : 'WASD Move · E Use · F Scan · K Knife · T Control · H Guide',
+    )
+  }
   $('mtitle').textContent = document.body.classList.contains('large')
     ? 'TAP TO CLOSE'
     : 'RADAR'
@@ -1600,12 +1874,15 @@ function hud() {
 }
 function loop(ms) {
   const dt = Math.min(1, (ms - last) / 1000)
+  adapt(dt)
   last = ms
-  ambience()
+  ambience(dt)
   if (!paused) {
     if (m.intro > 0) {
       const before = m.intro
       m.intro = Math.max(0, m.intro - dt)
+      if (before > 8 && m.intro <= 8)
+        caption(operations.indexOf(operation()), false)
       if (before > 4 && m.intro <= 4)
         caption(operations.indexOf(operation()), true)
       if (!m.intro) skip()

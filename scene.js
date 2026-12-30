@@ -283,6 +283,7 @@ function bindRig(root, body, spine, joints, coat, pants, guard) {
       }
       const index = new Uint16Array(pos.count * 4),
         weight = new Float32Array(pos.count * 4)
+      const jaw = bones.indexOf(b.children.find((c) => c.name === 'jaw'))
       const parent = bones.indexOf(b.parent)
       const hinge =
         parent >= 0 && (b.position.y === -0.427 || b.position.y === -0.318)
@@ -300,6 +301,14 @@ function bindRig(root, body, spine, joints, coat, pants, guard) {
         index[n * 4 + 1] = Math.max(0, parent)
         weight[n * 4] = 1 - mix
         weight[n * 4 + 1] = mix
+        if (jaw >= 0 && pos.getZ(n) > 0.035) {
+          const flex =
+            (1 - T.MathUtils.smoothstep(pos.getY(n), 1.546, 1.561)) *
+            T.MathUtils.smoothstep(pos.getZ(n), 0.035, 0.09)
+          index[n * 4 + 1] = jaw
+          weight[n * 4] = 1 - flex
+          weight[n * 4 + 1] = flex
+        }
       }
       geo.setAttribute('skinIndex', new T.BufferAttribute(index, 4))
       geo.setAttribute('skinWeight', new T.BufferAttribute(weight, 4))
@@ -467,6 +476,10 @@ function human(type, id = 0) {
   const head = new T.Bone()
   body.add(head)
   head.position.y = 1.5
+  const mandible = new T.Bone()
+  mandible.name = 'jaw'
+  mandible.position.set(0, 0.093, 0.01)
+  head.add(mandible)
   const face = (c, x, y, z, w, h, d) => oval(head, c, x, y, z, w, h, d)
   const lids = new T.Group()
   head.add(lids)
@@ -510,6 +523,28 @@ function human(type, id = 0) {
   }
   if (guard) {
     face(trim, 0, 0.218, 0, 0.23, 0.117, 0.253)
+    for (const side of [-1, 1]) {
+      part(
+        head,
+        leather,
+        0.078 * side,
+        0.211,
+        0.083,
+        0.041,
+        0.044,
+        0.065,
+      ).rotation.y = side * 0.42
+      part(
+        head,
+        trim,
+        0.085 * side,
+        0.15,
+        0.057,
+        0.012,
+        0.088,
+        0.013,
+      ).rotation.x = 0.3
+    }
     face(leather, 0, 0.177, 0.107, 0.202, 0.02, 0.15)
     part(head, accent, 0, 0.208, 0.126, 0.063, 0.012, 0.009)
   }
@@ -669,6 +704,15 @@ function human(type, id = 0) {
     part(body, trim, 0.169, 1.38, -0.147, 0.009, 0.259, 0.009, cyl)
     for (let j = 0; j < 4; j++)
       part(body, trim, 0.148, 1.22 - j * 0.016, -0.179, 0.05, 0.006, 0.007)
+  }
+  const optic = new T.Group()
+  if (guard) {
+    head.add(optic)
+    for (const side of [-1, 1]) {
+      part(optic, leather, 0.046 * side, 0.137, 0.112, 0.078, 0.047, 0.055)
+      part(optic, '!#efc452', 0.046 * side, 0.137, 0.142, 0.036, 0.022, 0.009)
+    }
+    batch(optic)
   }
   const insignia = new T.Group()
   if (guard) {
@@ -1044,8 +1088,12 @@ function human(type, id = 0) {
         body.position.z += drive * 0.18
       }
       const alive = !p.dead && !p.attack && !p.preview
+      optic.visible = !!p.elite
       insignia.visible = !!p.commander
       visor.visible = !!p.boss
+      mandible.rotation.x = p.speaking
+        ? 0.045 + 0.075 * Math.abs(Math.sin(t * 13) * Math.sin(t * 4))
+        : 0
       const blink = (t + 1.3 + id * 0.751) % 4.3
       lids.visible = !shadow && (p.dead || blink < 0.165)
       if (lids.visible)
@@ -1731,6 +1779,9 @@ export class View {
     this.scene.add(new T.HemisphereLight(0xb5e5ff, 0x697c8e, 1.75))
     this.moon = new T.DirectionalLight(0x9ed7ff, 2.15)
     this.moon.position.set(-9, 18, 8)
+    this.rim = new T.DirectionalLight(0x91bfff, 1.05)
+    this.rim.position.set(4, 3, -6)
+    this.scene.add(this.rim)
     this.scene.add(this.moon)
     this.torch = new T.PointLight(0xbaffec, 22, 9)
     this.scene.add(this.torch)
@@ -1985,6 +2036,22 @@ export class View {
     this.civs = Array.from({ length: 3 }, (_, i) => human('civil', i))
     for (const a of [this.human, this.spirit, ...this.guards, ...this.civs])
       this.scene.add(a.root)
+    this.rift = new T.Mesh(
+      new T.RingGeometry(2.28, 2.4, 64),
+      new T.MeshBasicMaterial({ color: 0xff694e, side: T.DoubleSide }),
+    )
+    this.sweepZone = new T.Mesh(
+      new T.PlaneGeometry(2.7, 38),
+      new T.MeshBasicMaterial({
+        color: 0xff553d,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+        side: T.DoubleSide,
+      }),
+    )
+    this.rift.rotation.x = this.sweepZone.rotation.x = -pi / 2
+    this.scene.add(this.rift, this.sweepZone)
     this.ring = part(
       this.scene,
       '!#dda7ff',
@@ -2154,6 +2221,10 @@ export class View {
       menu ? 2.55 : 2.85,
       menu ? 20.6 : p.z + 1,
     )
+    this.rim.color.set(
+      f === 5 ? 0x78e6b4 : f === 6 ? 0xffc985 : f === 8 ? 0xc69dff : 0x91bfff,
+    )
+    this.rim.intensity = m.dark[f] > 0 ? 0.22 : menu ? 1.65 : 1.05
     this.torch.intensity = menu ? 12 : 22
     this.torch.color.set(s ? 0xbd86ff : menu ? 0xffdfb8 : 0xb3fff3)
     this.moon.intensity = s ? 1.15 : m.dark[f] > 0 ? 0.33 : 2.1
@@ -2178,15 +2249,18 @@ export class View {
       this.human.pose(
         m.death
           ? { ...m.body, fall: m.death.age }
-          : m.armed && !s
-            ? {
-                ...m.body,
-                armed: true,
-                controlled: true,
-                firing: !m.body.attack,
-                shotAge: m.shot?.shooter === m.body ? m.time - m.shot.time : 1,
-              }
-            : m.body,
+          : m.intro > 0 && m.intro < 4
+            ? { ...m.body, speaking: m.intro > 0.48 }
+            : m.armed && !s
+              ? {
+                  ...m.body,
+                  armed: true,
+                  controlled: true,
+                  firing: !m.body.attack,
+                  shotAge:
+                    m.shot?.shooter === m.body ? m.time - m.shot.time : 1,
+                }
+              : m.body,
         t,
         (!s && m.walking) || !!m.command,
         s || m.crouch,
@@ -2194,9 +2268,9 @@ export class View {
     this.spirit.root.visible = s && !m.puppet && !m.host
     if (this.spirit.root.visible) this.spirit.pose(m.player, t, m.walking)
     this.double.root.visible = !!m.clone && m.clone.f === f && !menu
-    if (m.clone) this.double.pose(m.clone, t, false)
+    if (this.double.root.visible) this.double.pose(m.clone, t, false)
     this.enemy.root.visible = !!m.rogue && m.rogue.f === f && !menu
-    if (m.rogue) this.enemy.pose(m.rogue, t, true)
+    if (this.enemy.root.visible) this.enemy.pose(m.rogue, t, true)
     this.walkers.forEach((w, i) => {
       w.root.visible = !menu && f === 3
       if (w.root.visible) w.pose(m.walkers[i], t + i, true)
@@ -2264,6 +2338,17 @@ export class View {
       this.wave.position.set(pulse.x, 0.14, pulse.z)
       this.wave.scale.setScalar(pulse.radius * Math.sqrt(age))
       this.wave.material.opacity = 1 - age
+    }
+    this.rift.visible = !!m.trap && !m.trap.lane && f === 8 && !menu
+    this.sweepZone.visible = !!m.trap && m.trap.lane && f === 8 && !menu
+    if (m.trap) {
+      this.rift.position.set(m.trap.x, 0.074, m.trap.z)
+      this.sweepZone.position.set(m.trap.x, 0.074, 5)
+      this.sweepZone.material.opacity =
+        0.24 + 0.27 * Math.max(0, 1 - (m.trap.until - m.time) / 2)
+      this.rift.material.color.set(
+        m.trap.until - m.time < 0.65 ? 0xff2929 : 0xffac44,
+      )
     }
     this.ring.visible = m.ping > 0
     this.ring.position.set(p.x, 0.11, p.z)
@@ -2358,7 +2443,13 @@ export class View {
       const u = this.reduced.matches
         ? 0.5
         : (m.intro > 4 ? m.intro - 4 : m.intro) / 4
-      if (m.intro > 4) {
+      if (m.intro > 8) {
+        const pan = this.reduced.matches ? 0 : (m.intro - 10) * 0.35
+        c.position.set(p.x + pan, 0.47, p.z + 2.45)
+        c.lookAt(p.x, 0.97, p.z - 0.6)
+        this.torch.intensity = 8
+        this.torch.color.set(0xff976b)
+      } else if (m.intro > 4) {
         c.position.set(p.x + 1.6 + u * 1.4, 2.5 + u * 1.5, p.z + 2.25)
         c.lookAt(p.x, 1, p.z - Math.min(2, c.aspect * 0.8))
       } else {

@@ -111,13 +111,13 @@ A living possession adds 25 corruption, a fallen guard 32, a nine-second clone 1
 
 Choose between using a fallen guard as a host and taking the pistol. Each gun starts with a six-round magazine and one spare. J or click fires and R reloads. In guard mode Space also fires. Reloading takes 1.4 seconds. Weapon pickup consumes that guard's control opportunity.
 
-Partial rescues create local checkpoints at extraction. Continue restores saved rescues, patrol positions, ammunition, lives, elapsed time, corruption and route access. Temporary effects reset. Refreshing loses progress since the checkpoint. Each additional civilian in a mission's best record earns 100 XP. Choose one skill in Skills & settings. Reach extends detachments to 40 seconds. Quick Hands reloads in 0.72 seconds. Calm cuts each corruption increase by six. Settings also offer ESDF controls, look sensitivity and three resolution presets.
+Partial rescues create local checkpoints at extraction. Continue restores saved rescues, patrol positions, ammunition, lives, elapsed time, corruption and route access. Temporary effects reset. Refreshing loses progress since the checkpoint. Each additional civilian in a mission's best record earns 100 XP. Open Skills & settings → Skill tree. Spend 100 XP per rank across Recon, Combat and Resolve. Each track branches in two and requires both paths for its final rank. Learned effects stack. Refund all points to change builds without losing XP. Reach extends detachments to 40 seconds. Quick Hands reloads in 0.72 seconds. Calm cuts each corruption increase by six. Keyboard lets you rebind individual actions, swap conflicts and restore WASD or ESDF. Escape remains available for pausing. Graphics includes three fixed presets and Adaptive, which adjusts resolution using three-second frame samples.
 
-Sound is optional. It mixes an original 12-second instrumental loop with gameplay effects. Radio speech depends on the browser's speech synthesis support. The game uses procedural, articulated Three.js characters and real-time camera introductions. Press Space to skip.
+Sound is optional. An original percussion loop fades in during alarms, high corruption and boss attacks. It fades out during exploration. Patrol exchanges and survivor dialogue also appear in subtitles. Radio speech depends on the browser's speech synthesis support. The game uses procedural, articulated Three.js characters and real-time camera introductions. Press Space to skip.
 
 ### Campaign presentation and character motion
 
-Each operation opens with an eight-second radio exchange. Skip with Space or the on-screen button. The mission clock starts after the exchange. The reduced-motion preference holds both camera shots still. Each complete evacuation leads into the next chapter, while corruption determines the ending.
+Each operation opens with a twelve-second sequence with an archived recording and a radio exchange. Skip with Space or the on-screen button. The mission clock starts after the exchange. The reduced-motion preference holds the three camera shots still. Each complete evacuation leads into the next chapter, while corruption influences the ending. After a full Last Light rescue, broadcast the evidence or erase the archive to resolve the story.
 
 The original stylized characters use a skinned mesh with animated bones. Walking, sprinting, strafing and crouching use a distance-driven stride and a two-link leg solver in `motion.js`. Levels are built on first entry and reused. Run `npm test` for the mission and gait tests.
 
@@ -137,3 +137,8 @@ The player, guards and civilians wear a continuous skinned garment derived from 
 For a rear takedown, press K when prompted. T queues a takeover after recovery. The camera moves closer on desktop, leaves additional space in portrait and stays in the normal gameplay view with reduced motion enabled.
 
 The paired action blends two separate CMU recordings with the game's authored footwork, weapon orientation and fall. [Swordplay 02_08](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/002/02_08.bvh) supplies frames 795–927 and [RugPullFall 90_18](https://github.com/una-dinosauria/cmu-mocap/blob/master/data/090/90_18.bvh) supplies frames 76–160, sampled every third frame. Frame 843 aligns with contact at 0.4 seconds. The CMU attribution and conversion credits above apply to both recordings.
+
+
+### Last Light patrols and boss warnings
+
+Trackers hear sounds at 1.6 times the usual distance and investigate faster. Marksmen see farther inside a narrower cone. In Deep Lab, the Warden marks a stationary circle or a lane when he has a clear view. Leave the circle or step sideways before the countdown ends. The second phase shortens the delay after one armor plate breaks. The west link disables both attacks. The original nine-second pulse still threatens a detached shadow.
